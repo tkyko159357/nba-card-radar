@@ -1061,11 +1061,103 @@ body.theme-light .code-block {
   justify-content: center;
 }
 
-.card-thumb-box img {
+.card-thumb-box img.card-full-img,
+.card-thumb-box img.card-frame-bg {
   width: 100%;
   height: 100%;
   object-fit: contain;
   display: block;
+}
+
+.card-player-portrait {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 92%;
+  height: auto;
+  object-fit: contain;
+  pointer-events: none;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.55));
+  z-index: 2;
+}
+
+.card-player-portrait.portrait-raw {
+  top: 23%;
+  max-height: 49%;
+}
+
+.card-player-portrait.portrait-slab {
+  top: 34%;
+  max-height: 40%;
+}
+
+.player-mini-avatar {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: top center;
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  flex-shrink: 0;
+}
+
+.scan-dropzone {
+  border: 2px dashed rgba(249, 115, 22, 0.45);
+  border-radius: 14px;
+  padding: 24px 18px;
+  text-align: center;
+  background: linear-gradient(135deg, rgba(249, 115, 22, 0.08), rgba(59, 130, 246, 0.06));
+  transition: border-color 0.15s;
+}
+
+.scan-preview-img {
+  max-width: 100%;
+  max-height: 300px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow);
+  object-fit: contain;
+  display: block;
+  margin: 0 auto 12px;
+}
+
+.lowest-link-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.lowest-link-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  transition: border-color 0.15s, transform 0.15s;
+}
+
+.lowest-link-card:hover {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+
+.lowest-link-card strong {
+  font-size: 13.5px;
+}
+
+.lowest-link-card span {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+@media (max-width: 600px) {
+  .lowest-link-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .card-thumb-xs {

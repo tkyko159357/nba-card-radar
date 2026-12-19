@@ -376,8 +376,12 @@
       jordan: 360,
       kobe: 280,
       lebron: 185,
+      curry: 220,
+      wemby: 210,
       duncan: 115,
       kawhi: 95,
+      castle: 90,
+      harper: 105,
       ginobili: 80,
       parker: 65
     }[pid] || 90;

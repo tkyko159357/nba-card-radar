@@ -7,6 +7,7 @@
   const PLAYERS = [
     {
       id: "jordan",
+      nbaId: 893,
       nameZh: "迈克尔·乔丹",
       shortZh: "乔丹",
       nameEn: "Michael Jordan",
@@ -18,6 +19,7 @@
     },
     {
       id: "kobe",
+      nbaId: 977,
       nameZh: "科比·布莱恩特",
       shortZh: "科比",
       nameEn: "Kobe Bryant",
@@ -29,6 +31,7 @@
     },
     {
       id: "lebron",
+      nbaId: 2544,
       nameZh: "勒布朗·詹姆斯",
       shortZh: "詹姆斯",
       nameEn: "LeBron James",
@@ -39,7 +42,20 @@
       aliases: ["詹姆斯", "老詹", "勒布朗", "lbj", "国王", "lebron", "lebron james", "king james"]
     },
     {
+      id: "curry",
+      nbaId: 201939,
+      nameZh: "斯蒂芬·库里",
+      shortZh: "库里",
+      nameEn: "Stephen Curry",
+      team: "GSW",
+      jersey: "#30",
+      group: "goat",
+      color: "#2563eb",
+      aliases: ["库里", "斯蒂芬库里", "小学生", "萌神", "厨师", "日天", "curry", "steph curry", "stephen curry"]
+    },
+    {
       id: "duncan",
+      nbaId: 1495,
       nameZh: "蒂姆·邓肯",
       shortZh: "邓肯",
       nameEn: "Tim Duncan",
@@ -51,6 +67,7 @@
     },
     {
       id: "ginobili",
+      nbaId: 1938,
       nameZh: "马努·吉诺比利",
       shortZh: "吉诺比利",
       nameEn: "Manu Ginobili",
@@ -62,6 +79,7 @@
     },
     {
       id: "parker",
+      nbaId: 2225,
       nameZh: "托尼·帕克",
       shortZh: "帕克",
       nameEn: "Tony Parker",
@@ -73,6 +91,7 @@
     },
     {
       id: "kawhi",
+      nbaId: 202695,
       nameZh: "科怀·莱昂纳德",
       shortZh: "莱昂纳德",
       nameEn: "Kawhi Leonard",
@@ -81,6 +100,42 @@
       group: "spurs",
       color: "#10b981",
       aliases: ["莱昂纳德", "伦纳德", "卡哇伊", "小卡", "机器人", "面瘫", "kawhi", "leonard", "kawhi leonard", "klaw"]
+    },
+    {
+      id: "wemby",
+      nbaId: 1641705,
+      nameZh: "维克托·文班亚马",
+      shortZh: "文班亚马",
+      nameEn: "Victor Wembanyama",
+      team: "SAS",
+      jersey: "#1",
+      group: "spurs",
+      color: "#e2e8f0",
+      aliases: ["文班亚马", "文班", "斑马", "文版亚马", "外星人", "wemby", "wembanyama", "victor wembanyama"]
+    },
+    {
+      id: "castle",
+      nbaId: 1642264,
+      nameZh: "斯蒂芬·卡斯尔",
+      shortZh: "卡斯尔",
+      nameEn: "Stephon Castle",
+      team: "SAS",
+      jersey: "#5",
+      group: "spurs",
+      color: "#818cf8",
+      aliases: ["卡斯尔", "斯蒂芬卡斯尔", "城堡", "castle", "stephon castle"]
+    },
+    {
+      id: "harper",
+      nbaId: 1642844,
+      nameZh: "迪伦·哈珀",
+      shortZh: "迪伦·哈珀",
+      nameEn: "Dylan Harper",
+      team: "SAS",
+      jersey: "#2",
+      group: "spurs",
+      color: "#f472b6",
+      aliases: ["迪伦哈珀", "迪伦·哈珀", "哈珀", "dylan harper", "harper"]
     }
   ];
 
@@ -94,17 +149,22 @@
   };
 
   const SERIES_ALIASES = {
-    "prizm": ["prizm", "普利兹姆", "棱镜", "p卡"],
-    "topps chrome": ["topps chrome", "tc", "镀铬", "托普斯镀铬"],
-    "topps": ["topps", "托普斯"],
-    "bowman chrome": ["bowman chrome", "bc", "鲍曼镀铬"],
+    "prizm": ["prizm", "普利兹姆", "棱镜", "p卡", "monopoly prizm", "大富翁"],
+    "topps chrome": ["topps chrome", "tc", "镀铬", "托普斯镀铬", "cosmic", "宇宙镀铬"],
+    "topps": ["topps", "托普斯", "flagship", "旗舰", "topps now", "mercury", "水星"],
+    "bowman chrome": ["bowman chrome", "bc", "鲍曼镀铬", "bowman u", "bowman chrome u"],
     "bowman": ["bowman", "bowman's best", "鲍曼", "鲍曼精选"],
     "finest": ["finest", "topps finest", "精选镀铬"],
     "fleer": ["fleer", "弗利尔", "86 fleer", "86f", "fleer ultra", "fleer tradition", "fleer metal"],
     "flair": ["flair", "flair showcase", "风采"],
     "select": ["select", "精选"],
     "optic": ["optic", "光学", "donruss optic"],
+    "donruss": ["donruss", "唐纳斯", "rated rookie", "rr"],
     "mosaic": ["mosaic", "马赛克"],
+    "phoenix": ["phoenix", "凤凰"],
+    "obsidian": ["obsidian", "黑曜"],
+    "revolution": ["revolution", "革命"],
+    "studio": ["studio", "工作室"],
     "hoops": ["hoops", "箍", "nba hoops"],
     "prestige": ["prestige", "声望"],
     "crusade": ["crusade", "十字军"],
@@ -288,7 +348,69 @@
     ["kl-18-prizm-180-silver", "kawhi", "2018-19", "Panini Prizm", "Prizm #180 Silver (猛龙夺冠年银折)", "Silver Prizm", "", "parallel", false, "小卡 18 prizm 180 猛龙 银折", "2018 Prizm 180 Kawhi Leonard Silver", [["Raw 裸卡", 240], ["PSA 9", 560], ["PSA 10", 1680]]],
     ["kl-18-kaboom", "kawhi", "2018-19", "Crown Royale", "Crown Royale Kaboom! (猛龙爆炸特卡)", "Insert", "", "insert", false, "莱昂纳德 爆炸 kaboom", "2018 Crown Royale Kaboom Kawhi Leonard", [["Raw 裸卡", 4600], ["PSA 9", 6800], ["PSA 10", 12500]]],
     ["kl-19-mosaic-sg", "kawhi", "2019-20", "Panini Mosaic", "Mosaic Stained Glass (彩绘玻璃Case Hit)", "Insert", "", "insert", false, "小卡 马赛克 彩绘玻璃", "2019 Mosaic Stained Glass Kawhi Leonard", [["Raw 裸卡", 780], ["PSA 10", 2250]]],
-    ["kl-20-flawless-auto", "kawhi", "2020-21", "Panini Flawless", "Flawless Legendary Auto /25 (无瑕亲签)", "Auto", "/25", "auto", false, "莱昂纳德 无瑕 签字 25编", "2020 Flawless Kawhi Leonard Auto /25", [["Raw 裸卡", 3400], ["BGS 9.5", 5200]]]
+    ["kl-20-flawless-auto", "kawhi", "2020-21", "Panini Flawless", "Flawless Legendary Auto /25 (无瑕亲签)", "Auto", "/25", "auto", false, "莱昂纳德 无瑕 签字 25编", "2020 Flawless Kawhi Leonard Auto /25", [["Raw 裸卡", 3400], ["BGS 9.5", 5200]]],
+
+    // ==================== 8. 斯蒂芬·库里 Stephen Curry (16款全系列) ====================
+    ["sc-09-topps-321", "curry", "2009-10", "Topps", "Topps #321 Rookie (经典RC)", "Base", "", "rc", true, "库里 09 topps 321 rc", "2009 Topps 321 Stephen Curry", [["Raw 裸卡", 4200], ["PSA 9", 9800], ["PSA 10", 36500]]],
+    ["sc-09-tc-101", "curry", "2009-10", "Topps Chrome", "Topps Chrome #101 Rookie /999 (TC限编RC)", "Base", "/999", "rc", true, "库里 09 topps chrome 101 999", "2009 Topps Chrome 101 Stephen Curry /999", [["Raw 裸卡", 26500], ["PSA 9", 54000], ["PSA 10", 148000]]],
+    ["sc-09-prestige-157", "curry", "2009-10", "Panini Prestige", "Prestige #157 Rookie (声望RC)", "Base", "", "rc", true, "库里 09 prestige 157 rc", "2009 Prestige 157 Stephen Curry", [["Raw 裸卡", 1150], ["PSA 9", 2450], ["PSA 10", 7400]]],
+    ["sc-09-ud-234", "curry", "2009-10", "Upper Deck", "Upper Deck #234 Rookie (UD入门RC)", "Base", "", "rc", true, "库里 09 upper deck 234 rc", "2009 Upper Deck 234 Stephen Curry", [["Raw 裸卡", 880], ["PSA 9", 1980], ["PSA 10", 6200]]],
+    ["sc-09-studio-auto", "curry", "2009-10", "Panini Studio", "Studio #129 Rookie Auto /199 (新秀亲签)", "Auto", "/199", "auto", true, "库里 09 studio 签字 rc", "2009 Studio 129 Stephen Curry Auto", [["Raw 裸卡", 14500], ["BGS 9.5", 26500]]],
+    ["sc-09-nt-206-rpa", "curry", "2009-10", "Panini National Treasures", "National Treasures #206 RPA /99 (国宝殿堂RPA)", "RPA", "/99", "auto", true, "库里 09 国宝 206 rpa 99", "2009 National Treasures 206 Stephen Curry RPA", [["Raw 裸卡", 168000], ["BGS 9.5", 320000]]],
+    ["sc-12-prizm-109", "curry", "2012-13", "Panini Prizm", "Prizm #109 (元年普卡)", "Base", "", "base", false, "库里 2012 prizm 109", "2012 Prizm 109 Stephen Curry", [["Raw 裸卡", 460], ["PSA 9", 1120], ["PSA 10", 3650]]],
+    ["sc-12-prizm-109-silver", "curry", "2012-13", "Panini Prizm", "Prizm #109 Silver Prizm (元年银折)", "Silver Prizm", "", "parallel", false, "库里 2012 prizm 109 银折", "2012 Prizm 109 Stephen Curry Silver", [["Raw 裸卡", 4200], ["PSA 9", 8200], ["PSA 10", 19800]]],
+    ["sc-14-prizm-silver", "curry", "2014-15", "Panini Prizm", "Prizm #1 Silver Prizm (首冠MVP年银折)", "Silver Prizm", "", "parallel", false, "库里 14 prizm 银折", "2014 Prizm Stephen Curry Silver", [["Raw 裸卡", 680], ["PSA 9", 1480], ["PSA 10", 4200]]],
+    ["sc-15-optic-holo", "curry", "2016-17", "Donruss Optic", "Optic #30 Holo (全票MVP后元年光学银折)", "Silver Prizm", "", "parallel", false, "库里 16 optic holo 银折", "2016 Donruss Optic 30 Stephen Curry Holo", [["Raw 裸卡", 420], ["PSA 9", 980], ["PSA 10", 2950]]],
+    ["sc-18-kaboom", "curry", "2018-19", "Crown Royale", "Crown Royale Kaboom! (爆炸特卡Case Hit)", "Insert", "", "insert", false, "库里 爆炸 kaboom", "2018 Crown Royale Kaboom Stephen Curry", [["Raw 裸卡", 11500], ["PSA 9", 16800], ["PSA 10", 32000]]],
+    ["sc-19-mosaic-sg", "curry", "2019-20", "Panini Mosaic", "Mosaic Stained Glass (彩绘玻璃Case Hit)", "Insert", "", "insert", false, "库里 马赛克 彩绘玻璃", "2019 Mosaic Stained Glass Stephen Curry", [["Raw 裸卡", 2450], ["PSA 9", 3600], ["PSA 10", 6900]]],
+    ["sc-21-downtown", "curry", "2021-22", "Panini One and One", "One and One Downtown (FMVP年市中心)", "Insert", "", "insert", false, "库里 市中心 downtown", "2021 One and One Downtown Stephen Curry", [["Raw 裸卡", 9600], ["PSA 10", 19500]]],
+    ["sc-21-flawless-auto", "curry", "2021-22", "Panini Flawless", "Flawless Championship Auto /25 (无瑕亲签)", "Auto", "/25", "auto", false, "库里 无瑕 签字 25编", "2021 Flawless Stephen Curry Auto /25", [["Raw 裸卡", 13800], ["BGS 9.5", 21500]]],
+    ["sc-22-nt-auto", "curry", "2022-23", "Panini National Treasures", "National Treasures Signature /25 (国宝亲签)", "Auto", "/25", "auto", false, "库里 国宝 签字 25编", "2022 National Treasures Stephen Curry Auto /25", [["Raw 裸卡", 11800], ["BGS 9.5", 18500]]],
+    ["sc-22-noir-spot", "curry", "2022-23", "Panini Noir", "Noir Spotlight Signatures /49 (黑曜石聚光灯签)", "Auto", "/49", "auto", false, "库里 黑曜石 聚光灯 签字", "2022 Noir Spotlight Signatures Stephen Curry", [["Raw 裸卡", 10500], ["PSA 9", 14800]]],
+
+    // ==================== 9. 维克托·文班亚马 Victor Wembanyama (16款全系列) ====================
+    ["vw-23-prizm-136", "wemby", "2023-24", "Panini Prizm", "Prizm #136 Rookie (状元RC普卡)", "Base", "", "rc", true, "文班亚马 23 prizm 136 rc", "2023 Prizm 136 Victor Wembanyama", [["Raw 裸卡", 180], ["PSA 9", 310], ["PSA 10", 780]]],
+    ["vw-23-prizm-136-silver", "wemby", "2023-24", "Panini Prizm", "Prizm #136 Silver Prizm RC (状元银折RC)", "Silver Prizm", "", "rc", true, "文班 23 prizm 136 银折 rc", "2023 Prizm 136 Victor Wembanyama Silver", [["Raw 裸卡", 1450], ["PSA 9", 2150], ["PSA 10", 4850]]],
+    ["vw-23-prizm-136-ice", "wemby", "2023-24", "Panini Prizm", "Prizm #136 Cracked Ice RC (碎冰折射RC)", "Cracked Ice", "", "rc", true, "文班亚马 prizm 碎冰 rc", "2023 Prizm 136 Victor Wembanyama Cracked Ice", [["Raw 裸卡", 620], ["PSA 9", 980], ["PSA 10", 2380]]],
+    ["vw-23-select-concourse", "wemby", "2023-24", "Panini Select", "Select #87 Concourse Silver RC (精选银折RC)", "Silver Prizm", "", "rc", true, "文班 23 select 87 银折 rc", "2023 Select 87 Victor Wembanyama Silver", [["Raw 裸卡", 380], ["PSA 9", 620], ["PSA 10", 1680]]],
+    ["vw-23-select-courtside", "wemby", "2023-24", "Panini Select", "Select #218 Courtside Silver RC (场边银折RC)", "Silver Prizm", "", "rc", true, "文班亚马 select 场边 银折 rc", "2023 Select Courtside Victor Wembanyama Silver", [["Raw 裸卡", 1850], ["PSA 9", 2750], ["PSA 10", 6800]]],
+    ["vw-23-optic-225", "wemby", "2023-24", "Donruss Optic", "Optic #225 Rated Rookie (光学新秀)", "Base", "", "rc", true, "文班 23 optic 225 rc", "2023 Donruss Optic 225 Victor Wembanyama", [["Raw 裸卡", 140], ["PSA 9", 260], ["PSA 10", 650]]],
+    ["vw-23-optic-225-holo", "wemby", "2023-24", "Donruss Optic", "Optic #225 Rated Rookie Holo (光学银折RC)", "Silver Prizm", "", "rc", true, "文班亚马 optic 225 holo 银折", "2023 Donruss Optic 225 Victor Wembanyama Holo", [["Raw 裸卡", 960], ["PSA 9", 1480], ["PSA 10", 3650]]],
+    ["vw-23-mosaic-223", "wemby", "2023-24", "Panini Mosaic", "Mosaic #223 Rookie Silver (马赛克银折RC)", "Silver Prizm", "", "rc", true, "文班 马赛克 银折 rc", "2023 Mosaic 223 Victor Wembanyama Silver", [["Raw 裸卡", 280], ["PSA 9", 480], ["PSA 10", 1250]]],
+    ["vw-23-hoops-277", "wemby", "2023-24", "NBA Hoops", "Hoops #277 Rookie (高性价比入门RC)", "Base", "", "rc", true, "文班亚马 23 hoops 277 rc", "2023 Hoops 277 Victor Wembanyama", [["Raw 裸卡", 65], ["PSA 9", 140], ["PSA 10", 380]]],
+    ["vw-23-monopoly-silver", "wemby", "2023-24", "Panini Prizm Monopoly", "Prizm Monopoly #81 Silver RC (大富翁银折)", "Silver Prizm", "", "rc", true, "文班 大富翁 prizm 银折", "2023 Prizm Monopoly 81 Victor Wembanyama Silver", [["Raw 裸卡", 420], ["PSA 9", 680], ["PSA 10", 1650]]],
+    ["vw-23-tc-auto", "wemby", "2023-24", "Topps Chrome", "Topps Chrome #1 Rookie Auto (TC独占亲签RC)", "Auto", "", "auto", true, "文班亚马 topps chrome 签字 rc", "2023 Topps Chrome Victor Wembanyama Auto", [["Raw 裸卡", 9800], ["PSA 9", 13200], ["PSA 10", 24500]]],
+    ["vw-23-mercury-auto", "wemby", "2023-24", "Topps Mercury", "Topps Mercury Patch Auto /25 (水星个人专属签)", "Auto", "/25", "auto", true, "文班 水星 mercury 签字", "2024 Topps Mercury Victor Wembanyama Auto", [["Raw 裸卡", 24500], ["BGS 9.5", 36000]]],
+    ["vw-23-bowman-u-1st", "wemby", "2022-23", "Bowman Chrome U", "Bowman U Chrome 1st #1 Refractor (首款折射)", "Refractor", "", "rc", true, "文班亚马 bowman chrome 1st 折射", "2022 Bowman Chrome U Victor Wembanyama Refractor", [["Raw 裸卡", 420], ["PSA 9", 720], ["PSA 10", 1780]]],
+    ["vw-23-kaboom", "wemby", "2023-24", "Crown Royale", "Crown Royale Kaboom! RC (状元爆炸特卡)", "Insert", "", "insert", true, "文班 爆炸 kaboom rc", "2023 Crown Royale Kaboom Victor Wembanyama", [["Raw 裸卡", 13800], ["PSA 9", 18500], ["PSA 10", 34500]]],
+    ["vw-23-downtown", "wemby", "2023-24", "Panini One and One", "One and One Downtown RC (状元市中心特卡)", "Insert", "", "insert", true, "文班亚马 市中心 downtown rc", "2023 One and One Downtown Victor Wembanyama", [["Raw 裸卡", 11800], ["PSA 10", 24800]]],
+    ["vw-25-topps-flagship", "wemby", "2025-26", "Topps", "Topps Flagship / Chrome #1 Refractor (Topps版权回归年)", "Refractor", "", "parallel", false, "文班亚马 25 topps flagship 折射", "2025 Topps Chrome Victor Wembanyama Refractor", [["Raw 裸卡", 180], ["PSA 9", 360], ["PSA 10", 980]]],
+
+    // ==================== 10. 斯蒂芬·卡斯尔 Stephon Castle (12款全系列) ====================
+    ["stc-24-prizm-237", "castle", "2024-25", "Panini Prizm", "Prizm #237 Rookie (最佳新秀RC普卡)", "Base", "", "rc", true, "卡斯尔 24 prizm rc", "2024 Prizm Stephon Castle Rookie", [["Raw 裸卡", 55], ["PSA 9", 145], ["PSA 10", 390]]],
+    ["stc-24-prizm-silver", "castle", "2024-25", "Panini Prizm", "Prizm #237 Silver Prizm RC (ROY银折RC)", "Silver Prizm", "", "rc", true, "卡斯尔 24 prizm 银折 rc", "2024 Prizm Stephon Castle Silver", [["Raw 裸卡", 480], ["PSA 9", 780], ["PSA 10", 1980]]],
+    ["stc-24-prizm-ice", "castle", "2024-25", "Panini Prizm", "Prizm #237 Cracked Ice RC (碎冰折射RC)", "Cracked Ice", "", "rc", true, "斯蒂芬卡斯尔 prizm 碎冰 rc", "2024 Prizm Stephon Castle Cracked Ice", [["Raw 裸卡", 210], ["PSA 9", 380], ["PSA 10", 960]]],
+    ["stc-24-select-silver", "castle", "2024-25", "Panini Select", "Select Concourse/Premier Silver RC (精选银折)", "Silver Prizm", "", "rc", true, "卡斯尔 24 select 银折 rc", "2024 Select Stephon Castle Silver", [["Raw 裸卡", 190], ["PSA 9", 340], ["PSA 10", 880]]],
+    ["stc-24-optic-holo", "castle", "2024-25", "Donruss Optic", "Optic Rated Rookie Holo (光学银折RC)", "Silver Prizm", "", "rc", true, "卡斯尔 24 optic holo rc", "2024 Donruss Optic Stephon Castle Holo", [["Raw 裸卡", 340], ["PSA 9", 580], ["PSA 10", 1520]]],
+    ["stc-24-mosaic-silver", "castle", "2024-25", "Panini Mosaic", "Mosaic Rookie Silver (马赛克银折RC)", "Silver Prizm", "", "rc", true, "卡斯尔 马赛克 银折 rc", "2024 Mosaic Stephon Castle Silver", [["Raw 裸卡", 120], ["PSA 10", 580]]],
+    ["stc-24-hoops-rc", "castle", "2024-25", "NBA Hoops", "Hoops Rookie #234 (入门新秀)", "Base", "", "rc", true, "卡斯尔 24 hoops rc", "2024 Hoops Stephon Castle Rookie", [["Raw 裸卡", 35], ["PSA 9", 95], ["PSA 10", 260]]],
+    ["stc-24-ck-rc", "castle", "2024-25", "Court Kings", "Court Kings Level III / IV RC (球场国王三四级)", "Insert", "", "rc", true, "卡斯尔 球场国王 court kings rc", "2024 Court Kings Stephon Castle Rookie", [["Raw 裸卡", 460], ["PSA 10", 1480]]],
+    ["stc-24-nt-rpa", "castle", "2024-25", "Panini National Treasures", "National Treasures RPA /99 (国宝新秀切割签)", "RPA", "/99", "auto", true, "卡斯尔 国宝 rpa 99", "2024 National Treasures Stephon Castle RPA /99", [["Raw 裸卡", 7800], ["BGS 9.5", 13500]]],
+    ["stc-24-immac-rpa", "castle", "2024-25", "Panini Immaculate", "Immaculate RPA /99 (纯净新秀切割签)", "RPA", "/99", "auto", true, "卡斯尔 纯净 rpa 99", "2024 Immaculate Stephon Castle RPA /99", [["Raw 裸卡", 3800], ["BGS 9.5", 6400]]],
+    ["stc-24-flawless-auto", "castle", "2024-25", "Panini Flawless", "Flawless Rookie Auto /25 (无瑕新秀亲签)", "Auto", "/25", "auto", true, "卡斯尔 无瑕 签字 25编", "2024 Flawless Stephon Castle Auto /25", [["Raw 裸卡", 4600], ["BGS 9.5", 7600]]],
+    ["stc-24-kaboom", "castle", "2024-25", "Crown Royale", "Crown Royale Kaboom! RC (最佳新秀爆炸特卡)", "Insert", "", "insert", true, "卡斯尔 爆炸 kaboom rc", "2024 Crown Royale Kaboom Stephon Castle", [["Raw 裸卡", 3600], ["PSA 9", 5200], ["PSA 10", 9800]]],
+
+    // ==================== 11. 迪伦·哈珀 Dylan Harper (10款全系列) ====================
+    ["dh-25-tc-rc", "harper", "2025-26", "Topps Chrome", "Topps Chrome Basketball RC (榜眼TC基础RC)", "Base", "", "rc", true, "迪伦哈珀 25 topps chrome rc", "2025 Topps Chrome Dylan Harper Rookie", [["Raw 裸卡", 130], ["PSA 9", 260], ["PSA 10", 680]]],
+    ["dh-25-tc-ref", "harper", "2025-26", "Topps Chrome", "Topps Chrome Refractor RC (榜眼TC折射RC)", "Refractor", "", "rc", true, "哈珀 25 topps chrome 折射 rc", "2025 Topps Chrome Dylan Harper Refractor", [["Raw 裸卡", 480], ["PSA 9", 780], ["PSA 10", 1950]]],
+    ["dh-25-tc-auto", "harper", "2025-26", "Topps Chrome", "Topps Chrome Rookie Auto (榜眼TC新秀亲签)", "Auto", "", "auto", true, "迪伦哈珀 topps chrome 签字 rc", "2025 Topps Chrome Dylan Harper Auto", [["Raw 裸卡", 2650], ["PSA 9", 3800], ["PSA 10", 7400]]],
+    ["dh-25-flagship-rc", "harper", "2025-26", "Topps", "Topps Flagship Basketball RC (旗舰入门RC)", "Base", "", "rc", true, "哈珀 25 topps flagship rc", "2025 Topps Dylan Harper Rookie", [["Raw 裸卡", 55], ["PSA 9", 135], ["PSA 10", 360]]],
+    ["dh-25-flagship-gold", "harper", "2025-26", "Topps", "Topps Flagship Gold /2025 RC (旗舰金边限编)", "Parallel", "/2025", "rc", true, "迪伦哈珀 25 topps 金边 2025编", "2025 Topps Dylan Harper Gold /2025", [["Raw 裸卡", 280], ["PSA 9", 490], ["PSA 10", 1280]]],
+    ["dh-25-finest-ref", "harper", "2025-26", "Topps Finest", "Topps Finest Refractor RC (精选镀铬折射RC)", "Refractor", "", "rc", true, "迪伦哈珀 25 finest 折射 rc", "2025 Topps Finest Dylan Harper Refractor", [["Raw 裸卡", 340], ["PSA 9", 580], ["PSA 10", 1480]]],
+    ["dh-25-cosmic-rc", "harper", "2025-26", "Topps Chrome Cosmic", "Topps Chrome Cosmic RC (宇宙镀铬新秀)", "Insert", "", "rc", true, "哈珀 cosmic 宇宙 rc", "2025 Topps Chrome Cosmic Dylan Harper", [["Raw 裸卡", 260], ["PSA 10", 1120]]],
+    ["dh-24-bowman-u-1st", "harper", "2024-25", "Bowman Chrome U", "Bowman U Chrome 1st Refractor (大学1st折射)", "Refractor", "", "rc", true, "迪伦哈珀 bowman chrome 1st 折射", "2024 Bowman Chrome U Dylan Harper 1st Refractor", [["Raw 裸卡", 220], ["PSA 9", 410], ["PSA 10", 1050]]],
+    ["dh-24-bowman-u-auto", "harper", "2024-25", "Bowman Chrome U", "Bowman U Chrome 1st Auto (大学1st亲签)", "Auto", "", "auto", true, "迪伦哈珀 bowman 1st 签字", "2024 Bowman Chrome U Dylan Harper 1st Auto", [["Raw 裸卡", 1480], ["PSA 9", 2250], ["PSA 10", 4600]]],
+    ["dh-25-topps-now", "harper", "2025-26", "Topps Now", "Topps Now Draft Night #D2 RC (选秀夜榜眼纪念)", "Base", "", "rc", true, "迪伦哈珀 topps now 选秀夜", "2025 Topps Now Dylan Harper Draft", [["Raw 裸卡", 75], ["PSA 10", 340]]]
   ];
 
   // 根据蓝图自动生成完整卡片 SKU（全部包含裸卡 Raw + 评级卡）与对应多平台历史成交记录
@@ -304,24 +426,20 @@
     const isRaw = grade.includes("Raw");
     const defs = isRaw
       ? [
-          { d: 145, p: "xianyu", mult: 0.94, note: "闲鱼个人回血成交" },
-          { d: 128, p: "ebay", mult: 1.03, note: "eBay Auction 裸卡成交" },
-          { d: 109, p: "cardhobby", mult: 0.98, note: "卡淘裸卡专场" },
-          { d: 88, p: "point130", mult: 0.96, note: "Best Offer 真实议价" },
-          { d: 68, p: "xianyu", mult: 0.95, note: "闲鱼直拍成交" },
-          { d: 46, p: "cardhobby", mult: 1.04, note: "卡淘竞拍成交" },
-          { d: 24, p: "ebay", mult: 1.01, note: "eBay Buy It Now" },
-          { d: 8, p: "cardhobby", mult: 0.99, note: "卡淘一口价成交" }
+          { d: 138, p: "xianyu", mult: 0.94, note: "闲鱼个人回血成交" },
+          { d: 112, p: "ebay", mult: 1.03, note: "eBay Auction 裸卡成交" },
+          { d: 86, p: "cardhobby", mult: 0.98, note: "卡淘裸卡专场" },
+          { d: 59, p: "point130", mult: 0.96, note: "Best Offer 真实议价" },
+          { d: 31, p: "cardhobby", mult: 1.04, note: "卡淘竞拍成交" },
+          { d: 8, p: "ebay", mult: 1.0, note: "eBay Buy It Now" }
         ]
       : [
-          { d: 152, p: "ebay", mult: 0.96, note: "eBay Auction 竞拍" },
-          { d: 130, p: "cardhobby", mult: 1.02, note: "卡淘周末专场" },
-          { d: 106, p: "point130", mult: 0.95, note: "Best Offer 议价成交" },
-          { d: 84, p: "pwcc", mult: 1.06, note: "Fanatics Weekly" },
-          { d: 61, p: "cardhobby", mult: 0.98, note: "卡淘竞拍成交" },
-          { d: 39, p: "ebay", mult: 1.03, note: "eBay Auction 竞拍" },
-          { d: 19, p: "cardhobby", mult: 1.01, note: "卡淘一口价" },
-          { d: 6, p: "ebay", mult: 1.0, note: "eBay Auction 竞拍" }
+          { d: 146, p: "ebay", mult: 0.96, note: "eBay Auction 竞拍" },
+          { d: 118, p: "cardhobby", mult: 1.02, note: "卡淘周末专场" },
+          { d: 90, p: "point130", mult: 0.95, note: "Best Offer 议价成交" },
+          { d: 62, p: "pwcc", mult: 1.06, note: "Fanatics Weekly" },
+          { d: 33, p: "cardhobby", mult: 1.01, note: "卡淘一口价" },
+          { d: 7, p: "ebay", mult: 1.0, note: "eBay Auction 竞拍" }
         ];
 
     const now = new Date("2026-12-19T10:00:00+08:00").getTime();
@@ -394,7 +512,7 @@
   const INITIAL_LISTINGS = [];
 
   global.CardRadarSeed = {
-    CATALOG_VERSION: 4,
+    CATALOG_VERSION: 5,
     PLAYERS,
     CARD_CATEGORIES,
     SERIES_ALIASES,

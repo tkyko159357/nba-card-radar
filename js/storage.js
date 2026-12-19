@@ -21,6 +21,13 @@
       telegramChatId: "",
       serverChanKey: ""
     },
+    vision: {
+      provider: "gemini", // gemini | openai
+      geminiApiKey: "",
+      openaiBaseUrl: "https://api.openai.com/v1",
+      openaiApiKey: "",
+      openaiModel: "gpt-4o-mini"
+    },
     sync: {
       githubRepoUrl: "https://github.com/tkyko159357/nba-card-radar.git",
       githubProxyUrl: "",
@@ -62,6 +69,7 @@
           ...base.settings,
           ...(parsed.settings || {}),
           channels: { ...base.settings.channels, ...((parsed.settings && parsed.settings.channels) || {}) },
+          vision: { ...base.settings.vision, ...((parsed.settings && parsed.settings.vision) || {}) },
           sync: { ...base.settings.sync, ...((parsed.settings && parsed.settings.sync) || {}) }
         },
         noiseRules: {
@@ -105,8 +113,9 @@
 
     const merged = {
       ...base,
-      version: "4.0.0",
+      version: "5.0.0",
       catalogVersion: targetVer,
+      players: base.players,
       cards: mergedCards,
       sales: [...base.sales, ...customSales],
       listings: [...realListings, ...base.listings],
@@ -115,6 +124,7 @@
         ...(parsed.settings || {}),
         hideBlockedNoise: true,
         channels: { ...base.settings.channels, ...((parsed.settings && parsed.settings.channels) || {}) },
+        vision: { ...base.settings.vision, ...((parsed.settings && parsed.settings.vision) || {}) },
         sync: { ...base.settings.sync, ...((parsed.settings && parsed.settings.sync) || {}) }
       },
       noiseRules: {

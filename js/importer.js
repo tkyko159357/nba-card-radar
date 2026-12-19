@@ -24,10 +24,14 @@
           "乔丹", "帮主", "飞人", "jordan", "michael jordan",
           "科比", "黑曼巴", "曼巴", "蜗壳", "kobe", "bryant",
           "詹姆斯", "老詹", "勒布朗", "lbj", "lebron",
+          "库里", "斯蒂芬库里", "小学生", "萌神", "厨师", "curry", "steph curry", "stephen curry",
           "邓肯", "石佛", "呆呆", "duncan", "tim duncan",
           "吉诺比利", "妖刀", "马努", "ginobili", "manu",
           "帕克", "法国跑车", "tony parker", "parker",
-          "莱昂纳德", "伦纳德", "卡哇伊", "小卡", "kawhi", "leonard"
+          "莱昂纳德", "伦纳德", "卡哇伊", "小卡", "kawhi", "leonard",
+          "文班亚马", "文班", "斑马", "文版亚马", "wemby", "wembanyama",
+          "卡斯尔", "斯蒂芬卡斯尔", "城堡", "castle", "stephon castle",
+          "迪伦哈珀", "迪伦·哈珀", "哈珀", "dylan harper", "harper"
         ];
         var NON_CARD_KEYS = ["落场球衣", "落场球", "球迷版球衣", "球员版球衣", "球鞋", "篮球鞋", "战靴", "短袖", "卫衣", "夹克", "外套", "球裤", "手办", "公仔", "盲盒手办", "海报", "抱枕", "书包", "手机壳"];
         var CARD_SAVE_KEYS = ["球星卡", "切割", "patch", "rpa", "psa", "bgs", "sgc", "prizm", "select", "optic", "topps", "fleer", "finest", "flawless", "immaculate", "national treasures", "国宝", "折射", "银折", "金折", "球衣卡", "签字卡", "新秀卡", "编"];
@@ -195,7 +199,7 @@
         }
 
         if (!items.length) {
-          alert("当前页面未找到目标 7 位球星的在售球星卡（已自动跳过 " + skippedUnrelated + " 条非目标球星或球衣周边）。\n提示：请确认已在闲鱼/eBay网页版登录账号并加载出球星卡列表！");
+          alert("当前页面未找到目标 11 位球星的在售球星卡（已自动跳过 " + skippedUnrelated + " 条非目标球星或球衣周边）。\n提示：请确认已在闲鱼/eBay网页版登录账号并加载出球星卡列表！");
           return;
         }
 

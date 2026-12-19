@@ -22,6 +22,14 @@
     { "id": "tp-01-tc-155-raw", "name": "帕克 2001-02 Topps Chrome #155 RC 裸卡", "query": "2001 Topps Chrome 155 Tony Parker -PSA -BGS", "medianCny": 220, "alertRatio": 1.0 },
     { "id": "tp-01-tc-155-psa10", "name": "帕克 2001-02 Topps Chrome #155 RC PSA 10", "query": "2001 Topps Chrome 155 Tony Parker PSA 10", "medianCny": 2180, "alertRatio": 1.0 },
     { "id": "kl-12-prizm-209-raw", "name": "莱昂纳德 2012-13 Prizm #209 RC 裸卡", "query": "2012 Prizm 209 Kawhi Leonard -PSA -BGS", "medianCny": 680, "alertRatio": 1.0 },
-    { "id": "kl-12-prizm-209-psa10", "name": "莱昂纳德 2012-13 Prizm #209 RC PSA 10", "query": "2012 Prizm 209 Kawhi Leonard PSA 10", "medianCny": 3150, "alertRatio": 1.0 }
+    { "id": "kl-12-prizm-209-psa10", "name": "莱昂纳德 2012-13 Prizm #209 RC PSA 10", "query": "2012 Prizm 209 Kawhi Leonard PSA 10", "medianCny": 3150, "alertRatio": 1.0 },
+    { "id": "sc-09-topps-321-raw", "name": "库里 2009-10 Topps #321 RC 裸卡", "query": "2009 Topps 321 Stephen Curry -PSA -BGS", "medianCny": 4200, "alertRatio": 1.0 },
+    { "id": "sc-12-prizm-109-silver-psa10", "name": "库里 2012-13 Prizm #109 元年银折 PSA 10", "query": "2012 Prizm 109 Stephen Curry Silver PSA 10", "medianCny": 19800, "alertRatio": 1.0 },
+    { "id": "vw-23-prizm-136-silver-raw", "name": "文班亚马 2023-24 Prizm #136 银折 RC 裸卡", "query": "2023 Prizm 136 Victor Wembanyama Silver -PSA -BGS", "medianCny": 1450, "alertRatio": 1.0 },
+    { "id": "vw-23-prizm-136-silver-psa10", "name": "文班亚马 2023-24 Prizm #136 银折 RC PSA 10", "query": "2023 Prizm 136 Victor Wembanyama Silver PSA 10", "medianCny": 4850, "alertRatio": 1.0 },
+    { "id": "stc-24-prizm-silver-raw", "name": "卡斯尔 2024-25 Prizm 银折 RC 裸卡", "query": "2024 Prizm Stephon Castle Silver -PSA -BGS", "medianCny": 480, "alertRatio": 1.0 },
+    { "id": "stc-24-prizm-silver-psa10", "name": "卡斯尔 2024-25 Prizm 银折 RC PSA 10", "query": "2024 Prizm Stephon Castle Silver PSA 10", "medianCny": 1980, "alertRatio": 1.0 },
+    { "id": "dh-25-tc-ref-raw", "name": "迪伦·哈珀 2025-26 Topps Chrome 折射 RC 裸卡", "query": "2025 Topps Chrome Dylan Harper Refractor -PSA -BGS", "medianCny": 480, "alertRatio": 1.0 },
+    { "id": "dh-25-tc-ref-psa10", "name": "迪伦·哈珀 2025-26 Topps Chrome 折射 RC PSA 10", "query": "2025 Topps Chrome Dylan Harper Refractor PSA 10", "medianCny": 1950, "alertRatio": 1.0 }
   ]
 }

@@ -6,13 +6,14 @@
   const Engine = global.CardRadarEngine;
   const Charts = global.CardRadarCharts;
   const CardArt = global.CardRadarArt;
+  const Scanner = global.CardRadarScanner;
   const Notifier = global.CardRadarNotifier;
   const Importer = global.CardRadarImporter;
   const Seed = global.CardRadarSeed;
 
   let state = Storage.loadState();
   let ui = {
-    tab: "radar", // radar | comps | parser | watchlist | settings
+    tab: "radar", // radar | scan | comps | parser | watchlist | settings
     compsViewMode: "gallery", // gallery | table
     playerFilter: "all", // all | spurs | jordan | kobe | ...
     gradeFilter: "all", // all | raw | graded | PSA 10 | PSA 9 | BGS 9.5
@@ -28,7 +29,19 @@
       price: "",
       url: ""
     },
-    parserResult: null
+    parserResult: null,
+    scan: {
+      imageDataUrl: "",
+      loading: false,
+      error: "",
+      aiInfo: null,
+      matchedCardId: "",
+      manualPlayerId: "wemby",
+      manualGrade: "Raw 裸卡",
+      manualQuery: "",
+      askingPrice: "",
+      showApiBox: false
+    }
   };
 
   function esc(str) {
@@ -86,7 +99,7 @@
         .map(
           (p) => `
           <span class="roster-chip" data-roster-player="${p.id}" title="筛选 ${p.nameZh}">
-            <span class="roster-dot" style="background:${p.color}"></span>
+            ${CardArt.renderPlayerAvatar(p)}
             ${esc(p.shortZh)}
           </span>
         `
@@ -95,7 +108,7 @@
       rosterEl.querySelectorAll("[data-roster-player]").forEach((chip) => {
         chip.addEventListener("click", () => {
           ui.playerFilter = chip.dataset.rosterPlayer;
-          if (ui.tab !== "radar" && ui.tab !== "comps") ui.tab = "radar";
+          if (ui.tab !== "radar" && ui.tab !== "comps") ui.tab = "comps";
           render();
         });
       });
@@ -109,7 +122,7 @@
   function playerFilterMatches(playerId) {
     if (ui.playerFilter === "all") return true;
     if (ui.playerFilter === "spurs") {
-      return ["duncan", "ginobili", "parker", "kawhi"].includes(playerId);
+      return ["duncan", "ginobili", "parker", "kawhi", "wemby", "castle", "harper"].includes(playerId);
     }
     return playerId === ui.playerFilter;
   }
@@ -175,13 +188,13 @@
   function renderPlayerPills() {
     return `
       <div class="pill-row">
-        <button class="pill ${ui.playerFilter === "all" ? "active" : ""}" data-pfilter="all">全部球星 (7)</button>
-        <button class="pill spurs-pill ${ui.playerFilter === "spurs" ? "active" : ""}" data-pfilter="spurs">🖤 马刺系 (GDP + 小卡)</button>
+        <button class="pill ${ui.playerFilter === "all" ? "active" : ""}" data-pfilter="all">全部球星 (${state.players.length})</button>
+        <button class="pill spurs-pill ${ui.playerFilter === "spurs" ? "active" : ""}" data-pfilter="spurs">🖤 马刺全系 (7将)</button>
         ${state.players
           .map(
             (p) => `
             <button class="pill ${ui.playerFilter === p.id ? "active" : ""}" data-pfilter="${p.id}">
-              <span class="roster-dot" style="background:${p.color}"></span>${esc(p.shortZh)}
+              ${CardArt.renderPlayerAvatar(p)}${esc(p.shortZh)}
             </button>
           `
           )
@@ -473,31 +486,31 @@
         </div>
       </div>
 
-      <!-- 一键采入闲鱼/eBay真实在售商品工作区 v3 -->
+      <!-- 一键采入闲鱼/eBay真实在售商品工作区 v4 -->
       <div class="bookmarklet-panel">
         <div class="bookmarklet-head">
           <div>
-            <div style="font-size:15px;font-weight:700;">⚡ 闲鱼 / eBay 真实商品「一键比价 v3」（已修复点击无响应 + 自动抓实拍图）</div>
-            <div class="text-muted" style="font-size:12px;">请删掉旧书签并将下方橙色 v3 按钮重新拖到书签栏；提取时自动修复大额价格、剔除无关球星/球衣并带回实拍主图</div>
+            <div style="font-size:15px;font-weight:700;">⚡ 闲鱼 / eBay 真实商品「一键比价 v4」（已加入文班/卡斯尔/哈珀/库里共 11 位球星）</div>
+            <div class="text-muted" style="font-size:12px;">请删掉旧书签并将下方橙色 v4 按钮拖到书签栏；提取时自动抓实拍图、精准识别 11 位球星并直出三平台历史价</div>
           </div>
           <div class="topbar-actions">
-            <a class="bookmarklet-drag" id="bookmarkletDragBtn" href="${esc(bookmarkletHref)}" title="按住鼠标左键拖到浏览器顶部书签栏！">🏀 闲鱼/eBay 一键比价 v3</a>
-            <button class="btn btn-sm" id="btnCopyBookmarklet">📋 复制 v3 书签代码</button>
+            <a class="bookmarklet-drag" id="bookmarkletDragBtn" href="${esc(bookmarkletHref)}" title="按住鼠标左键拖到浏览器顶部书签栏！">🏀 闲鱼/eBay 一键比价 v4</a>
+            <button class="btn btn-sm" id="btnCopyBookmarklet">📋 复制 v4 书签代码</button>
           </div>
         </div>
 
         <div class="step-strip">
           <div class="step-box">
-            <strong>第 1 步 · 替换为 v3 书签</strong>
-            删掉书签栏里的旧版，按住右侧橙色 <strong>v3 按钮</strong>拖到书签栏（若隐藏按 <code>Ctrl+Shift+B</code>）。
+            <strong>第 1 步 · 更新为 v4 书签</strong>
+            删掉书签栏里的旧版，按住右侧橙色 <strong>v4 按钮</strong>拖到书签栏（支持全部 11 位球星）。
           </div>
           <div class="step-box">
             <strong>第 2 步 · 打开已登录的闲鱼/eBay</strong>
-            点下方球星链接打开搜索页（确认闲鱼已登录且刷出商品）。
+            点下方任意球星链接打开搜索页（确认闲鱼已登录且刷出商品）。
           </div>
           <div class="step-box">
             <strong>第 3 步 · 点击书签一键比价</strong>
-            点击书签栏 <strong>v3 按钮</strong>，自动带回实拍主图、真实商品链接及 eBay/卡淘/闲鱼三平台历史价！
+            点击书签栏 <strong>v4 按钮</strong>，自动带回实拍主图、真实商品链接及 eBay/卡淘/闲鱼三平台历史价！
           </div>
         </div>
 
@@ -506,12 +519,14 @@
           ${state.players
             .map(
               (p) =>
-                `<a class="hunt-link" href="https://www.goofish.com/search?q=${encodeURIComponent(p.shortZh + " 球星卡")}" target="_blank" rel="noopener"><span class="roster-dot" style="background:${p.color}"></span>${esc(p.shortZh)} ↗</a>`
+                `<a class="hunt-link" href="https://www.goofish.com/search?q=${encodeURIComponent(p.shortZh + " 球星卡")}" target="_blank" rel="noopener">${CardArt.renderPlayerAvatar(p)}${esc(p.shortZh)} ↗</a>`
             )
             .join("")}
           <span style="color:var(--border-strong);margin:0 2px;">|</span>
-          <a class="hunt-link" href="https://www.ebay.com/sch/i.html?_nkw=Tim+Duncan+Rookie+Card&_sop=10&LH_BIN=1" target="_blank" rel="noopener">eBay 邓肯最新 ↗</a>
-          <a class="hunt-link" href="https://www.ebay.com/sch/i.html?_nkw=Kawhi+Leonard+Prizm+209&_sop=10&LH_BIN=1" target="_blank" rel="noopener">eBay 小卡最新 ↗</a>
+          <a class="hunt-link" href="https://www.ebay.com/sch/i.html?_nkw=Victor+Wembanyama+Prizm+Silver&_sop=15&LH_BIN=1" target="_blank" rel="noopener">eBay 文班最低价 ↗</a>
+          <a class="hunt-link" href="https://www.ebay.com/sch/i.html?_nkw=Stephon+Castle+Rookie+Silver&_sop=15&LH_BIN=1" target="_blank" rel="noopener">eBay 卡斯尔最低价 ↗</a>
+          <a class="hunt-link" href="https://www.ebay.com/sch/i.html?_nkw=Dylan+Harper+Topps+Chrome+Rookie&_sop=15&LH_BIN=1" target="_blank" rel="noopener">eBay 哈珀最低价 ↗</a>
+          <a class="hunt-link" href="https://www.ebay.com/sch/i.html?_nkw=Stephen+Curry+Prizm+Silver&_sop=15&LH_BIN=1" target="_blank" rel="noopener">eBay 库里最低价 ↗</a>
         </div>
       </div>
 
@@ -566,6 +581,281 @@
       </div>
 
       <div class="deal-list">${cardsHtml}</div>
+    `;
+  }
+
+  // ==================== 视图 1.5：手机端实时拍照 / 传图识卡比价 ====================
+  function renderScanView() {
+    const sc = ui.scan;
+    const vis = (state.settings && state.settings.vision) || {};
+    const hasAiKey = Boolean((vis.geminiApiKey && vis.geminiApiKey.trim()) || (vis.openaiApiKey && vis.openaiApiKey.trim()));
+
+    // 确定当前用于比价与展示最低价链接的目标卡片信息
+    const matchedCard = sc.matchedCardId ? state.cards.find((c) => c.id === sc.matchedCardId) : null;
+    let activeInfo = null;
+    let activeStats = null;
+    let activeEval = null;
+
+    if (matchedCard) {
+      const p = getPlayerById(matchedCard.playerId);
+      activeStats = Engine.computeCardStats(matchedCard, state.sales, state.settings);
+      activeInfo = {
+        playerZh: p.shortZh,
+        playerEn: p.nameEn,
+        year: matchedCard.year,
+        brand: matchedCard.brand,
+        setName: matchedCard.setName,
+        parallel: matchedCard.parallel,
+        serial: matchedCard.serial,
+        grade: matchedCard.grade,
+        certNumber: (sc.aiInfo && sc.aiInfo.certNumber) || "",
+        searchEn: (sc.aiInfo && sc.aiInfo.searchEn) || matchedCard.searchKeywords[1],
+        searchZh: (sc.aiInfo && sc.aiInfo.searchZh) || `${p.shortZh} ${matchedCard.brand.split(" ")[0]}`,
+        notes: (sc.aiInfo && sc.aiInfo.notes) || "已精准匹配全系列基准卡库"
+      };
+    } else if (sc.aiInfo) {
+      activeInfo = sc.aiInfo;
+      const synthTitle = `${sc.aiInfo.year || ""} ${sc.aiInfo.playerZh || sc.aiInfo.playerEn || ""} ${sc.aiInfo.brand || ""} ${sc.aiInfo.setName || ""} ${sc.aiInfo.parallel || ""} ${sc.aiInfo.serial || ""} ${sc.aiInfo.grade || ""}`;
+      activeEval = Engine.evaluateListing(
+        { id: "scan-tmp", platform: "xianyu", title: synthTitle, description: "", priceCny: Number(sc.askingPrice) || 0, currency: "CNY" },
+        state.cards,
+        state.sales,
+        state.settings,
+        state.noiseRules,
+        state.players
+      );
+    }
+
+    // 检索雷达中是否已有该卡的真实在售低价链接
+    const liveMatches = matchedCard
+      ? getEvaluatedListings()
+          .filter((e) => !e.noise.isBlocked && e.card && e.card.id === matchedCard.id)
+          .sort((a, b) => a.listing.effectivePriceCny - b.listing.effectivePriceCny)
+      : [];
+
+    const playerCardsForManual = state.cards.filter(
+      (c) => c.playerId === sc.manualPlayerId && (!sc.manualGrade || c.grade === sc.manualGrade)
+    );
+    const filteredManualCards = sc.manualQuery.trim()
+      ? playerCardsForManual.filter((c) => `${c.year} ${c.brand} ${c.setName} ${c.parallel} ${c.serial}`.toLowerCase().includes(sc.manualQuery.trim().toLowerCase()))
+      : playerCardsForManual;
+
+    let rightResultHtml = `
+      <div class="empty-state">
+        <div style="font-size:16px;font-weight:700;color:var(--text);margin-bottom:8px;">📷 拍一张球星卡，立刻查各平台最低价 + 历史成交价</div>
+        <div style="font-size:13px;max-width:520px;margin:0 auto;">
+          支持在手机浏览器直接调起后置摄像头实时拍照，或从相册上传截图/实拍图。<br/>
+          填了 Gemini / 视觉 API Key 可<strong>全自动 AI 识卡</strong>；未填 Key 也可直接在左侧对照照片点选卡种，1 秒生成全平台按最低价排序的直达购买链接与历史走势！
+        </div>
+      </div>
+    `;
+
+    if (activeInfo) {
+      const lowestLinks = Scanner.buildLowestPriceLinks(activeInfo);
+      const medianCny = activeStats ? activeStats.trimmedMedian : activeEval ? activeEval.median : 0;
+      const ebayAvg = activeStats && activeStats.platformStats.ebay ? activeStats.platformStats.ebay.avg : activeEval && activeEval.platformComps ? activeEval.platformComps.ebayAvg : Math.round(medianCny * 1.05);
+      const chAvg = activeStats && activeStats.platformStats.cardhobby ? activeStats.platformStats.cardhobby.avg : activeEval && activeEval.platformComps ? activeEval.platformComps.cardhobbyAvg : Math.round(medianCny * 1.01);
+      const xyAvg = activeStats && activeStats.platformStats.xianyu ? activeStats.platformStats.xianyu.avg : activeEval && activeEval.platformComps ? activeEval.platformComps.xianyuAvg : Math.round(medianCny * 0.94);
+
+      const ask = Number(sc.askingPrice) || 0;
+      let askVerdictHtml = "";
+      if (ask > 0 && medianCny > 0) {
+        const diff = ask - medianCny;
+        const pct = Number((((medianCny - ask) / medianCny) * 100).toFixed(1));
+        if (pct >= 15) {
+          askVerdictHtml = `<div class="verdict-box verdict-steal" style="margin-top:10px;"><strong>🔥 强力捡漏价！</strong>当前报价 ¥${ask.toLocaleString("zh-CN")} 低于历史中位数 ¥${Math.abs(diff).toLocaleString("zh-CN")}（-${pct}%），建议果断入手！</div>`;
+        } else if (pct >= 0) {
+          askVerdictHtml = `<div class="verdict-box verdict-good" style="margin-top:10px;"><strong>🎯 划算好价！</strong>当前报价 ¥${ask.toLocaleString("zh-CN")} 等于或低于历史中位数（-${pct}%），可尝试小刀包邮。</div>`;
+        } else {
+          askVerdictHtml = `<div class="verdict-box verdict-blocked" style="margin-top:10px;"><strong>🔴 偏贵提醒：</strong>当前报价 ¥${ask.toLocaleString("zh-CN")} 高于历史中位数 +¥${diff.toLocaleString("zh-CN")}（+${Math.abs(pct)}%），建议还价至 ¥${Math.round(medianCny * 0.92).toLocaleString("zh-CN")} 左右。</div>`;
+        }
+      }
+
+      rightResultHtml = `
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <div class="panel-title">
+                ✅ 识别结果：${esc(activeInfo.playerZh || activeInfo.playerEn)} · ${esc(activeInfo.year || "")} ${esc(activeInfo.setName || activeInfo.brand || "")}
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
+                ${renderGradeBadge(activeInfo.grade || "Raw 裸卡")}
+                ${activeInfo.parallel ? `<span class="tag tag-cat">${esc(activeInfo.parallel)} ${esc(activeInfo.serial || "")}</span>` : ""}
+                ${activeInfo.certNumber ? `<span class="tag tag-real">编码 #${esc(activeInfo.certNumber)}</span>` : ""}
+              </div>
+            </div>
+            ${matchedCard ? `<button class="btn btn-sm" data-open-card="${matchedCard.id}">📈 卡库详情</button>` : ""}
+          </div>
+
+          <div class="comps-strip" style="margin-bottom:12px;">
+            <span class="comp-chip"><i class="comp-dot" style="background:#3b82f6"></i>eBay 均价 <strong>${Engine.formatCny(ebayAvg)}</strong></span>
+            <span class="comp-chip"><i class="comp-dot" style="background:#f97316"></i>卡淘均价 <strong>${Engine.formatCny(chAvg)}</strong></span>
+            <span class="comp-chip"><i class="comp-dot" style="background:#facc15"></i>闲鱼均价 <strong>${Engine.formatCny(xyAvg)}</strong></span>
+            <span class="comp-chip">历史去极值中位数 <strong class="text-accent" style="font-size:15px;">${Engine.formatCny(medianCny)}</strong></span>
+          </div>
+
+          <div class="field">
+            <label>输入卖家现场报价（¥ 人民币，自动判断是否低于历史成交价）</label>
+            <input class="input" type="number" id="inpScanAskPrice" placeholder="例如：1200" value="${esc(sc.askingPrice)}" />
+          </div>
+          ${askVerdictHtml}
+
+          ${
+            liveMatches.length
+              ? `<div class="verdict-box verdict-steal" style="margin-top:12px;">
+                  <div style="font-weight:700;margin-bottom:6px;">🎯 你雷达中已采入的同款真实最低在售：</div>
+                  ${liveMatches
+                    .slice(0, 2)
+                    .map(
+                      (m) => `
+                      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px;flex-wrap:wrap;">
+                        <span><strong>${Engine.formatCny(m.listing.effectivePriceCny)}</strong> · ${esc(m.listing.title.slice(0, 42))}</span>
+                        <a class="btn btn-sm btn-primary" href="${esc(m.listing.url)}" target="_blank" rel="noopener">直达最低价购买 ↗</a>
+                      </div>
+                    `
+                    )
+                    .join("")}
+                </div>`
+              : ""
+          }
+
+          <div style="font-size:13.5px;font-weight:700;margin:14px 0 6px;">🛒 各大平台最低价直达链接与历史成交核验</div>
+          <div class="lowest-link-grid">
+            ${lowestLinks
+              .map(
+                (lk) => `
+                <a class="lowest-link-card" href="${esc(lk.url)}" target="_blank" rel="noopener">
+                  <div style="display:flex;justify-content:space-between;align-items:center;">
+                    <span class="tag ${lk.badgeClass}">${esc(lk.badge)}</span>
+                    <span style="color:var(--accent);font-size:12px;font-weight:700;">去比价 ↗</span>
+                  </div>
+                  <strong>${esc(lk.platform)}</strong>
+                  <span>${esc(lk.desc)}</span>
+                </a>
+              `
+              )
+              .join("")}
+          </div>
+
+          ${matchedCard ? `<div style="margin-top:16px;"><div style="font-size:13px;font-weight:700;margin-bottom:8px;">📈 该卡跨平台历史成交走势</div><div id="scanHistoryChart"></div></div>` : ""}
+        </div>
+      `;
+    }
+
+    return `
+      <div class="topbar">
+        <div>
+          <div class="page-title">📷 手机拍照 / 上传图片识卡比价</div>
+          <div class="page-desc">线下卡店、卡展或逛闲鱼截图时，拍照/上传球星卡即可一键查看各平台最低价链接并对比历史成交价</div>
+        </div>
+        <div class="topbar-actions">
+          <button class="btn btn-sm" id="btnToggleVisionConfig">⚙️ ${hasAiKey ? "AI 视觉接口已配置" : "配置 AI 自动识图 Key"}</button>
+        </div>
+      </div>
+
+      ${
+        sc.showApiBox
+          ? `<div class="panel" style="border-color:rgba(249,115,22,0.4);">
+              <div class="panel-title" style="margin-bottom:8px;">⚙️ 配置 AI 视觉自动识卡接口（仅保存在本机浏览器）</div>
+              <div class="form-grid">
+                <div class="field">
+                  <label>视觉服务商</label>
+                  <select class="select" id="selVisProvider">
+                    <option value="gemini" ${vis.provider !== "openai" ? "selected" : ""}>Google Gemini Vision（推荐，免费额度高）</option>
+                    <option value="openai" ${vis.provider === "openai" ? "selected" : ""}>OpenAI 兼容接口 / 国内中转站（支持 Qwen-VL / GPT-4o）</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>Gemini API Key</label>
+                  <input class="input" type="password" id="inpVisGeminiKey" placeholder="AIzaSy..." value="${esc(vis.geminiApiKey || "")}" />
+                </div>
+              </div>
+              <div class="form-grid">
+                <div class="field">
+                  <label>OpenAI 兼容 Base URL（选填）</label>
+                  <input class="input" id="inpVisOpenaiUrl" placeholder="https://api.siliconflow.cn/v1" value="${esc(vis.openaiBaseUrl || "")}" />
+                </div>
+                <div class="field">
+                  <label>OpenAI 兼容 API Key & 模型名（选填）</label>
+                  <div style="display:flex;gap:6px;">
+                    <input class="input" type="password" style="flex:1;" id="inpVisOpenaiKey" placeholder="sk-..." value="${esc(vis.openaiApiKey || "")}" />
+                    <input class="input" style="width:150px;" id="inpVisOpenaiModel" placeholder="gpt-4o-mini" value="${esc(vis.openaiModel || "gpt-4o-mini")}" />
+                  </div>
+                </div>
+              </div>
+              <button class="btn btn-sm btn-primary" id="btnSaveVisionConfig">💾 保存视觉接口配置</button>
+            </div>`
+          : ""
+      }
+
+      <div class="two-col">
+        <div class="panel">
+          <div class="scan-dropzone">
+            ${
+              sc.imageDataUrl
+                ? `<img class="scan-preview-img" src="${sc.imageDataUrl}" alt="上传的球星卡" />`
+                : `<div style="font-size:38px;margin-bottom:6px;">📸</div>
+                   <div style="font-size:14.5px;font-weight:700;margin-bottom:4px;">拍摄或上传球星卡照片</div>
+                   <div class="text-muted" style="font-size:12px;margin-bottom:14px;">支持裸卡、PSA/BGS 评级壳、闲鱼或卡淘截图</div>`
+            }
+            <div class="topbar-actions" style="justify-content:center;">
+              <label class="btn btn-primary" style="cursor:pointer;">
+                📸 手机实时拍照
+                <input type="file" id="inpCameraCapture" accept="image/*" capture="environment" style="display:none;" />
+              </label>
+              <label class="btn btn-green" style="cursor:pointer;">
+                🖼️ 从相册上传图片
+                <input type="file" id="inpAlbumUpload" accept="image/*" style="display:none;" />
+              </label>
+            </div>
+            ${
+              sc.imageDataUrl
+                ? `<div style="margin-top:12px;">
+                    <button class="btn btn-primary" style="width:100%;" id="btnRunAiScan" ${sc.loading ? "disabled" : ""}>
+                      ${sc.loading ? "⏳ AI 正在识别卡面与评级壳..." : "✨ AI 自动识图并查各平台最低价"}
+                    </button>
+                  </div>`
+                : ""
+            }
+            ${sc.error ? `<div class="text-red" style="font-size:12px;margin-top:8px;">${esc(sc.error)}</div>` : ""}
+          </div>
+
+          <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);">
+            <div style="font-size:13px;font-weight:700;margin-bottom:8px;">⚡ 免 API Key 快速对照选卡（对着照片点一下即出全平台最低价）</div>
+            <div class="form-grid">
+              <div class="field">
+                <label>球员</label>
+                <select class="select" id="selScanPlayer">
+                  ${state.players.map((p) => `<option value="${p.id}" ${p.id === sc.manualPlayerId ? "selected" : ""}>${esc(p.shortZh)} (${esc(p.nameEn)})</option>`).join("")}
+                </select>
+              </div>
+              <div class="field">
+                <label>品相/评级</label>
+                <select class="select" id="selScanGrade">
+                  ${["Raw 裸卡", "PSA 10", "PSA 9", "BGS 9.5", "PSA 8"]
+                    .map((g) => `<option value="${g}" ${g === sc.manualGrade ? "selected" : ""}>${g}</option>`)
+                    .join("")}
+                </select>
+              </div>
+            </div>
+            <div class="field">
+              <label>关键词过滤（如 prizm / 银折 / rc / 签字 / 2023）</label>
+              <input class="input" id="inpScanQuickFilter" placeholder="输入系列或年份快速定位..." value="${esc(sc.manualQuery)}" />
+            </div>
+            <div class="field">
+              <label>选择对应球星卡（共 ${filteredManualCards.length} 款）</label>
+              <select class="select" id="selScanExactCard">
+                <option value="">-- 点击选择具体球星卡 --</option>
+                ${filteredManualCards
+                  .map((c) => `<option value="${c.id}" ${c.id === sc.matchedCardId ? "selected" : ""}>${esc(c.year)} ${esc(c.setName)} · ${esc(c.parallel)} ${esc(c.serial)} (${esc(c.grade)})</option>`)
+                  .join("")}
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div>${rightResultHtml}</div>
+      </div>
     `;
   }
 
@@ -1625,6 +1915,113 @@ git pull origin main
       });
     }
 
+    if (ui.tab === "scan") {
+      const matchedCard = ui.scan.matchedCardId ? state.cards.find((c) => c.id === ui.scan.matchedCardId) : null;
+      if (matchedCard && document.getElementById("scanHistoryChart")) {
+        const st = Engine.computeCardStats(matchedCard, state.sales, state.settings);
+        Charts.renderPriceHistoryChart(document.getElementById("scanHistoryChart"), matchedCard, st, Seed.PLATFORMS);
+      }
+
+      document.getElementById("btnToggleVisionConfig").onclick = () => {
+        ui.scan.showApiBox = !ui.scan.showApiBox;
+        render();
+      };
+
+      const saveVisBtn = document.getElementById("btnSaveVisionConfig");
+      if (saveVisBtn) {
+        saveVisBtn.onclick = () => {
+          state.settings.vision = {
+            provider: document.getElementById("selVisProvider").value,
+            geminiApiKey: document.getElementById("inpVisGeminiKey").value.trim(),
+            openaiBaseUrl: document.getElementById("inpVisOpenaiUrl").value.trim(),
+            openaiApiKey: document.getElementById("inpVisOpenaiKey").value.trim(),
+            openaiModel: document.getElementById("inpVisOpenaiModel").value.trim() || "gpt-4o-mini"
+          };
+          ui.scan.showApiBox = false;
+          persist();
+          showToast("✅ AI 视觉识卡接口配置已保存！", "success");
+          render();
+        };
+      }
+
+      const handlePhotoFile = async (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        try {
+          ui.scan.error = "";
+          ui.scan.imageDataUrl = await Scanner.compressImageFile(file, 1024);
+          render();
+          const vis = state.settings.vision || {};
+          if ((vis.geminiApiKey && vis.geminiApiKey.trim()) || (vis.openaiApiKey && vis.openaiApiKey.trim())) {
+            document.getElementById("btnRunAiScan").click();
+          } else {
+            showToast("照片已加载！点击「配置 AI 自动识图 Key」可全自动识别，或直接在下方快速选卡秒查各平台最低价。", "info");
+          }
+        } catch (err) {
+          showToast("图片处理失败：" + err.message, "danger");
+        }
+      };
+
+      document.getElementById("inpCameraCapture").onchange = handlePhotoFile;
+      document.getElementById("inpAlbumUpload").onchange = handlePhotoFile;
+
+      const aiBtn = document.getElementById("btnRunAiScan");
+      if (aiBtn) {
+        aiBtn.onclick = async () => {
+          ui.scan.loading = true;
+          ui.scan.error = "";
+          render();
+          try {
+            const aiInfo = await Scanner.recognizeCardImage(ui.scan.imageDataUrl, state.settings.vision);
+            ui.scan.aiInfo = aiInfo;
+            const synth = `${aiInfo.year || ""} ${aiInfo.playerZh || ""} ${aiInfo.playerEn || ""} ${aiInfo.brand || ""} ${aiInfo.setName || ""} ${aiInfo.parallel || ""} ${aiInfo.serial || ""} ${aiInfo.grade || ""}`;
+            const strict = Engine.matchRealListingStrictly(synth, "", state.cards, state.players);
+            ui.scan.matchedCardId = strict.cardId || "";
+            if (strict.playerId) ui.scan.manualPlayerId = strict.playerId;
+            if (strict.detectedGrade) ui.scan.manualGrade = strict.detectedGrade;
+            showToast(`✅ AI 识图完成：${aiInfo.playerZh || aiInfo.playerEn} ${aiInfo.year || ""} ${aiInfo.setName || ""}`, "success");
+          } catch (err) {
+            if (err.message === "NO_API_KEY") {
+              ui.scan.showApiBox = true;
+              ui.scan.error = "请先在上方填入免费的 Gemini API Key（或国内中转视觉接口），也可直接在下方免 Key 快速选卡比价！";
+            } else {
+              ui.scan.error = "AI 识别失败：" + err.message;
+            }
+          } finally {
+            ui.scan.loading = false;
+            render();
+          }
+        };
+      }
+
+      document.getElementById("selScanPlayer").onchange = (e) => {
+        ui.scan.manualPlayerId = e.target.value;
+        ui.scan.matchedCardId = "";
+        render();
+      };
+      document.getElementById("selScanGrade").onchange = (e) => {
+        ui.scan.manualGrade = e.target.value;
+        ui.scan.matchedCardId = "";
+        render();
+      };
+      document.getElementById("inpScanQuickFilter").oninput = (e) => {
+        ui.scan.manualQuery = e.target.value;
+        render();
+      };
+      document.getElementById("selScanExactCard").onchange = (e) => {
+        ui.scan.matchedCardId = e.target.value;
+        ui.scan.aiInfo = null;
+        render();
+      };
+      const askInp = document.getElementById("inpScanAskPrice");
+      if (askInp) {
+        askInp.oninput = (e) => {
+          ui.scan.askingPrice = e.target.value;
+          render();
+        };
+      }
+    }
+
     if (ui.tab === "comps") {
       const selectedCard = state.cards.find((c) => c.id === ui.selectedCardId);
       if (selectedCard) {
@@ -1873,6 +2270,7 @@ git pull origin main
     updateSidebarBadges();
     const main = document.getElementById("mainArea");
     if (ui.tab === "radar") main.innerHTML = renderRadarView();
+    else if (ui.tab === "scan") main.innerHTML = renderScanView();
     else if (ui.tab === "comps") main.innerHTML = renderCompsView();
     else if (ui.tab === "parser") main.innerHTML = renderParserView();
     else if (ui.tab === "watchlist") main.innerHTML = renderWatchlistView();
@@ -1895,7 +2293,7 @@ git pull origin main
   async function handleIncomingHash() {
     const imported = Importer.consumeHashImport();
     if (imported && imported.items && imported.items.length) {
-      await ingestRealItems(imported.items, "闲鱼/eBay一键比价 v2", imported.skipped || 0);
+      await ingestRealItems(imported.items, "闲鱼/eBay一键比价 v4", imported.skipped || 0);
     }
   }
 
