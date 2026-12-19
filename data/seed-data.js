@@ -394,7 +394,7 @@
   const INITIAL_LISTINGS = [];
 
   global.CardRadarSeed = {
-    CATALOG_VERSION: 3,
+    CATALOG_VERSION: 4,
     PLAYERS,
     CARD_CATEGORIES,
     SERIES_ALIASES,

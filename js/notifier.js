@@ -142,7 +142,12 @@
   }
 
   async function notifyDeal(evaluated, settings) {
-    const title = `捡漏命中！${evaluated.card.year} ${evaluated.card.setName} (${evaluated.card.grade})`;
+    const cardLabel = evaluated.card
+      ? `${evaluated.card.year} ${evaluated.card.setName} (${evaluated.card.grade})`
+      : evaluated.autoComp
+      ? `${evaluated.autoComp.player.shortZh} · ${evaluated.autoComp.label}`
+      : evaluated.listing.title.slice(0, 40);
+    const title = `捡漏命中！${cardLabel}`;
     const body = `标价 ¥${evaluated.listing.effectivePriceCny}（历史中位数 ¥${evaluated.median}，低于行情 ${evaluated.discountPct}%）· 平台：${evaluated.listing.platform === "xianyu" ? "闲鱼" : evaluated.listing.platform}`;
 
     if (settings.soundEnabled) playAlertChime();

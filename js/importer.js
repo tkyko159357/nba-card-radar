@@ -1,6 +1,9 @@
 /**
- * CourtSide Radar - 真实在售商品一键采入比价引擎（支持闲鱼 / eBay / 卡淘）
- * 所有通过此模块导入的线索均保留原始真实商品详情页直达 URL，零虚构数据。
+ * CourtSide Radar - 真实在售商品一键采入比价引擎 v2（支持闲鱼 / eBay / 卡淘）
+ * 修复：
+ * 1. 使用 DOM 节点 textContent 精准提取价格与标题，彻底解决闲鱼 span 拆分导致“¥2500→¥2”截断与标题断字问题
+ * 2. 支持“万”单位价格换算（如 ¥1.2万 -> 12000）与千分位逗号
+ * 3. 采入阶段即自动过滤非 7 位目标球星（如文班、戴维斯）与非球星卡周边（如落场球衣、球鞋）
  */
 (function (global) {
   const HOSTED_APP_URL = "https://tkyko159357.github.io/nba-card-radar/";
@@ -12,36 +15,134 @@
     return HOSTED_APP_URL;
   }
 
-  /**
-   * 生成可拖拽到浏览器书签栏的「🏀 闲鱼/eBay 一键比价」书签脚本
-   * 当用户在已登录的闲鱼搜索页、eBay搜索页或卡淘页面点击该书签时，
-   * 自动提取当前页真实在售的商品标题、实时价格与真实详情页链接，并一键跳转回本雷达完成比价。
-   */
   function buildBookmarkletCode(appUrl) {
     const target = (appUrl || getAppTargetUrl()).replace(/#.*$/, "");
-    // 注意：保持单行无 // 注释，兼容 Chrome/Edge/Safari 书签栏
     const fn = function (TARGET_URL) {
       try {
         var host = location.hostname.toLowerCase();
         var plat = host.indexOf("goofish") >= 0 || host.indexOf("taobao") >= 0 ? "xianyu" : host.indexOf("ebay") >= 0 ? "ebay" : host.indexOf("cardhobby") >= 0 ? "cardhobby" : "xianyu";
+
+        var PLAYER_KEYS = [
+          "乔丹", "帮主", "飞人", "jordan", "michael jordan",
+          "科比", "黑曼巴", "曼巴", "蜗壳", "kobe", "bryant",
+          "詹姆斯", "老詹", "勒布朗", "lbj", "lebron",
+          "邓肯", "石佛", "呆呆", "duncan", "tim duncan",
+          "吉诺比利", "妖刀", "马努", "ginobili", "manu",
+          "帕克", "法国跑车", "tony parker", "parker",
+          "莱昂纳德", "伦纳德", "卡哇伊", "小卡", "kawhi", "leonard"
+        ];
+        var NON_CARD_KEYS = ["落场球衣", "落场球", "球迷版球衣", "球员版球衣", "球鞋", "篮球鞋", "战靴", "短袖", "卫衣", "夹克", "外套", "球裤", "手办", "公仔", "盲盒手办", "海报", "抱枕", "书包", "手机壳"];
+        var CARD_SAVE_KEYS = ["球星卡", "切割", "patch", "rpa", "psa", "bgs", "sgc", "prizm", "select", "optic", "topps", "fleer", "finest", "flawless", "immaculate", "national treasures", "国宝", "折射", "银折", "金折", "球衣卡", "签字卡", "新秀卡", "编"];
+
+        function hasTargetPlayer(t) {
+          var s = t.toLowerCase();
+          for (var k = 0; k < PLAYER_KEYS.length; k++) {
+            if (s.indexOf(PLAYER_KEYS[k]) >= 0) return true;
+          }
+          if (/\b(mj|kb|td21|tp9)\b/i.test(s)) return true;
+          return false;
+        }
+
+        function isNonCardMerch(t) {
+          var s = t.toLowerCase();
+          var hitMerch = false;
+          for (var k = 0; k < NON_CARD_KEYS.length; k++) {
+            if (s.indexOf(NON_CARD_KEYS[k]) >= 0) { hitMerch = true; break; }
+          }
+          if (!hitMerch && /球衣/.test(s) && !/球衣卡|球衣签|球衣切割/.test(s)) hitMerch = true;
+          if (!hitMerch) return false;
+          for (var c = 0; c < CARD_SAVE_KEYS.length; c++) {
+            if (s.indexOf(CARD_SAVE_KEYS[c]) >= 0) return false;
+          }
+          return true;
+        }
+
+        function parsePriceStr(str, isEbay) {
+          if (!str) return null;
+          var clean = str.replace(/[\r\n\t\u00a0 ]+/g, "").replace(/,/g, "");
+          if (/人想要|人看过|浏览/.test(clean)) {
+            clean = clean.replace(/\d+\+?人想要.*/g, "").replace(/\d+\+?人看过.*/g, "");
+          }
+          var m = isEbay
+            ? clean.match(/(?:US)?\$(\d+(?:\.\d{1,2})?)/)
+            : clean.match(/[¥￥](\d+(?:\.\d{1,2})?)(万)?/);
+          if (!m && !isEbay) {
+            m = clean.match(/^(\d+(?:\.\d{1,2})?)(万)?$/);
+          }
+          if (!m) return null;
+          var val = parseFloat(m[1]);
+          if (isNaN(val) || val <= 0) return null;
+          if (m[2] === "万") val = Math.round(val * 10000);
+          return val;
+        }
+
+        function extractPriceFromCard(cardEl, isEbay) {
+          var nodes = Array.prototype.slice.call(cardEl.querySelectorAll("*"));
+          var best = null;
+          var bestLen = 9999;
+
+          for (var n = 0; n < nodes.length; n++) {
+            var el = nodes[n];
+            var cls = typeof el.className === "string" ? el.className.toLowerCase() : "";
+            var tc = (el.textContent || "").trim();
+            if (!tc || tc.length > 32) continue;
+            if (/原价|参考价|降价|省|立减|运费|邮费/.test(tc)) continue;
+
+            var hasSym = isEbay ? tc.indexOf("$") >= 0 : /[¥￥]/.test(tc);
+            var isPriceCls = cls.indexOf("price") >= 0 || cls.indexOf("money") >= 0 || cls.indexOf("fee") >= 0;
+
+            if ((hasSym || isPriceCls) && /\d/.test(tc)) {
+              var parsed = parsePriceStr(tc, isEbay);
+              if (parsed && parsed > 0) {
+                var scoreLen = tc.length - (isPriceCls && hasSym ? 15 : 0);
+                if (scoreLen < bestLen) {
+                  bestLen = scoreLen;
+                  best = parsed;
+                }
+              }
+            }
+          }
+          if (best) return best;
+          return parsePriceStr(cardEl.textContent || "", isEbay);
+        }
+
+        function extractTitleFromCard(cardEl) {
+          var sels = ['[class*="row1"]', '[class*="main-title"]', '[class*="title"]', '[class*="Title"]', '[class*="desc"]', 'h3', 'h2'];
+          for (var s = 0; s < sels.length; s++) {
+            var el = cardEl.querySelector(sels[s]);
+            if (el) {
+              var t = (el.textContent || "").replace(/[\r\n\t]+/g, " ").replace(/\s+/g, " ").trim();
+              if (t.length >= 6 && !/^[¥￥$]/.test(t) && !/^\d+\+?人想要$/.test(t)) {
+                return t.slice(0, 110);
+              }
+            }
+          }
+          var children = Array.prototype.slice.call(cardEl.querySelectorAll("div, p, span"));
+          var bestTitle = "";
+          for (var c = 0; c < children.length; c++) {
+            var txt = (children[c].textContent || "").replace(/[\r\n\t]+/g, " ").replace(/\s+/g, " ").trim();
+            if (txt.length < 8 || txt.length > 140) continue;
+            if (/[¥￥]\s*\d/.test(txt) || /人想要/.test(txt)) continue;
+            if (txt.length > bestTitle.length) bestTitle = txt;
+          }
+          if (bestTitle) return bestTitle.slice(0, 110);
+          return (cardEl.textContent || "").replace(/[¥￥]\s*\d+(?:,\d{3})*(?:\.\d+)?万?/g, "").replace(/\d+\+?人想要/g, "").replace(/\s+/g, " ").trim().slice(0, 100);
+        }
+
         var links = Array.prototype.slice.call(document.querySelectorAll("a[href]"));
         var seen = {};
         var items = [];
+        var skippedUnrelated = 0;
 
         for (var i = 0; i < links.length; i++) {
           var a = links[i];
-          var rawHref = a.getAttribute("href") || "";
           var href = a.href || "";
           if (!href || href.indexOf("javascript:") === 0) continue;
 
           var isItem = false;
-          if (plat === "xianyu") {
-            isItem = /\/item\?id=\d+|item\.htm\?.*id=\d+/i.test(href);
-          } else if (plat === "ebay") {
-            isItem = /\/itm\/\d+/i.test(href);
-          } else if (plat === "cardhobby") {
-            isItem = /\/market\/item|\/item\/|\/auction\//i.test(href);
-          }
+          if (plat === "xianyu") isItem = /\/item\?id=\d+|item\.htm\?.*id=\d+/i.test(href);
+          else if (plat === "ebay") isItem = /\/itm\/\d+/i.test(href);
+          else if (plat === "cardhobby") isItem = /\/market\/item|\/item\/|\/auction\//i.test(href);
           if (!isItem) continue;
 
           var cleanUrl = href.split("#")[0];
@@ -55,63 +156,37 @@
           if (seen[cleanUrl]) continue;
 
           var box = a;
-          var txt = (box.innerText || "").trim();
-          if (txt.length < 6 && box.parentElement) {
-            box = box.parentElement;
-            txt = (box.innerText || "").trim();
-          }
-          if (txt.length < 6 && box.parentElement) {
-            box = box.parentElement;
-            txt = (box.innerText || "").trim();
-          }
-          if (!txt) continue;
+          if ((box.textContent || "").trim().length < 8 && box.parentElement) box = box.parentElement;
+          if ((box.textContent || "").trim().length < 8 && box.parentElement) box = box.parentElement;
 
-          var normalized = txt.replace(/[\r\n]+/g, " ").replace(/\s+/g, " ").trim();
-          var price = 0;
-          var currency = plat === "ebay" ? "USD" : "CNY";
-
-          var cnyMatch = normalized.match(/[¥￥]\s*(\d+(?:,\d{3})*(?:\.\d{1,2})?)/);
-          var usdMatch = normalized.match(/(?:US\s*)?\$\s*(\d+(?:,\d{3})*(?:\.\d{1,2})?)/);
-          if (plat === "ebay" && usdMatch) {
-            price = parseFloat(usdMatch[1].replace(/,/g, ""));
-            currency = "USD";
-          } else if (cnyMatch) {
-            price = parseFloat(cnyMatch[1].replace(/,/g, ""));
-            currency = "CNY";
-          } else if (usdMatch) {
-            price = parseFloat(usdMatch[1].replace(/,/g, ""));
-            currency = "USD";
-          }
-          if (!price || isNaN(price) || price <= 0) continue;
-
-          var lines = txt.split(/[\r\n]+/).map(function (s) { return s.trim(); }).filter(function (s) {
-            if (!s) return false;
-            if (/^[¥￥$]$/.test(s)) return false;
-            if (/^\d+(?:\.\d{1,2})?$/.test(s)) return false;
-            if (/^\d+\+?人想要$/.test(s)) return false;
-            if (/^(包邮|验货宝|验号担保|新发|闲鱼严选|超赞鱼小铺|信用极好|信用优秀)$/.test(s)) return false;
-            return s.length >= 4;
-          });
-          var title = (lines[0] || normalized).replace(/[¥￥]\s*\d+(?:\.\d+)?/g, "").trim().slice(0, 90);
-          if (!title || title.length < 3) continue;
+          var title = extractTitleFromCard(box);
+          var price = extractPriceFromCard(box, plat === "ebay");
+          if (!title || title.length < 4 || !price || price <= 0) continue;
 
           seen[cleanUrl] = true;
+
+          // 自动剔除非目标 7 位球星及球衣/球鞋周边
+          if (!hasTargetPlayer(title) || isNonCardMerch(title)) {
+            skippedUnrelated += 1;
+            continue;
+          }
+
           items.push({
             p: plat,
             t: title,
             v: price,
-            c: currency,
+            c: plat === "ebay" ? "USD" : "CNY",
             u: cleanUrl
           });
-          if (items.length >= 28) break;
+          if (items.length >= 30) break;
         }
 
         if (!items.length) {
-          alert("当前页面未识别到真实商品卡片。\n提示：请确保已在闲鱼/eBay网页版【登录账号】并已加载出商品列表后再点击本按钮！");
+          alert("当前页面未找到目标 7 位球星的在售球星卡（已自动跳过 " + skippedUnrelated + " 条非目标球星或球衣周边）。\n提示：请确认已在闲鱼/eBay网页版登录账号，并搜索乔丹/科比/詹姆斯/邓肯/吉诺比利/帕克/莱昂纳德的球星卡！");
           return;
         }
 
-        var jsonStr = JSON.stringify({ src: plat, ts: Date.now(), items: items });
+        var jsonStr = JSON.stringify({ src: plat, ts: Date.now(), skipped: skippedUnrelated, items: items });
         var b64 = btoa(unescape(encodeURIComponent(jsonStr)));
         var dest = TARGET_URL + "#import=" + encodeURIComponent(b64);
 
@@ -120,7 +195,7 @@
         }
         var win = window.open(dest, "_blank");
         if (!win) {
-          alert("已采集到 " + items.length + " 条真实在售商品并复制到剪贴板！\n（浏览器拦截了新标签页，请回到 CourtSide Radar 点击「批量粘贴导入」即可一键比价）");
+          alert("已精准提取 " + items.length + " 条目标球星卡（跳过 " + skippedUnrelated + " 条无关商品）并复制到剪贴板！\n请回到 CourtSide Radar 点击「批量粘贴导入」即可自动比价。");
         }
       } catch (err) {
         alert("一键比价采集出错：" + err.message);
@@ -131,9 +206,6 @@
     return `javascript:(${body})(${JSON.stringify(target)});`;
   }
 
-  /**
-   * 检测 URL Hash 中是否带有书签一键传回的真实在售商品包 (#import=...)
-   */
   function consumeHashImport() {
     const hash = window.location.hash || "";
     if (!hash.startsWith("#import=")) return null;
@@ -141,12 +213,15 @@
       const encoded = decodeURIComponent(hash.slice("#import=".length));
       const jsonStr = decodeURIComponent(escape(atob(encoded)));
       const payload = JSON.parse(jsonStr);
-      // 清理 URL hash 防止刷新重复导入
       if (window.history && window.history.replaceState) {
         window.history.replaceState(null, "", window.location.pathname + window.location.search);
       }
       if (payload && Array.isArray(payload.items)) {
-        return payload.items;
+        return {
+          items: payload.items,
+          skipped: Number(payload.skipped) || 0,
+          src: payload.src || "xianyu"
+        };
       }
       return null;
     } catch (err) {
@@ -155,14 +230,10 @@
     }
   }
 
-  /**
-   * 支持粘贴书签 JSON 或多行真实商品文本（含真实链接与标价）
-   */
   function parsePastedBatch(rawText) {
     const text = (rawText || "").trim();
     if (!text) return [];
 
-    // 1. 尝试解析书签导出的 JSON
     if (text.startsWith("{") || text.startsWith("[")) {
       const parsed = JSON.parse(text);
       const arr = Array.isArray(parsed) ? parsed : Array.isArray(parsed.items) ? parsed.items : [];
@@ -178,7 +249,6 @@
         }));
     }
 
-    // 2. 尝试解析多行格式（每行包含 URL + 价格 + 标题）
     const lines = text.split(/[\r\n]+/).map((l) => l.trim()).filter(Boolean);
     const items = [];
     for (const line of lines) {
@@ -202,9 +272,6 @@
     return items;
   }
 
-  /**
-   * 拉取 GitHub Actions 通过 eBay 官方 API 同步下来的真实在售商品文件（./data/live-listings.json）
-   */
   async function fetchCloudLiveListings() {
     if (window.location.protocol !== "https:" && window.location.protocol !== "http:") {
       return [];
@@ -220,9 +287,6 @@
     }
   }
 
-  /**
-   * 将外部采集到的真实商品标准化为 Radar Listing，并执行高精度防误报卡种匹配
-   */
   function normalizeRealItems(rawItems, cards, players, settings) {
     const Engine = global.CardRadarEngine;
     const fx = Number(settings && settings.fxRate) || 7.25;
@@ -243,6 +307,10 @@
           cardId: it.cardId || match.cardId || "",
           detectedPlayerId: match.playerId || "",
           detectedGrade: match.detectedGrade || "",
+          detectedYear: match.detectedYear || "",
+          detectedSeries: match.detectedSeries || "",
+          detectedParallel: match.detectedParallel || "",
+          detectedSerial: match.detectedSerial || "",
           title: String(it.t || "").trim(),
           description: String(it.d || "").trim(),
           priceCny,
@@ -255,7 +323,9 @@
           isVerifiedReal: true,
           status: "new"
         };
-      });
+      })
+      // 导入端再次把关：只保留 7 位目标球星的商品（除非用户手工已指定 cardId）
+      .filter((item) => Boolean(item.cardId || item.detectedPlayerId));
   }
 
   global.CardRadarImporter = {

@@ -62,7 +62,7 @@
   function getEvaluatedListings() {
     return state.listings
       .filter((l) => l.status !== "ignored")
-      .map((l) => Engine.evaluateListing(l, state.cards, state.sales, state.settings, state.noiseRules));
+      .map((l) => Engine.evaluateListing(l, state.cards, state.sales, state.settings, state.noiseRules, state.players));
   }
 
   function applyTheme() {
@@ -210,10 +210,14 @@
   }
 
   // ==================== 真实在售商品批量入库与去重 ====================
-  async function ingestRealItems(rawItems, sourceLabel) {
+  async function ingestRealItems(rawItems, sourceLabel, skippedCount = 0) {
     if (!Array.isArray(rawItems) || !rawItems.length) return 0;
     const normalized = Importer.normalizeRealItems(rawItems, state.cards, state.players, state.settings);
-    if (!normalized.length) return 0;
+    const filteredOutCount = (rawItems.length - normalized.length) + (Number(skippedCount) || 0);
+    if (!normalized.length) {
+      showToast(`已自动过滤 ${filteredOutCount} 条非目标 7 位球星或无关周边商品，未发现有效目标卡。`, "info");
+      return 0;
+    }
 
     const existingUrlMap = {};
     state.listings.forEach((l) => {
@@ -229,11 +233,13 @@
     normalized.forEach((item) => {
       const prev = existingUrlMap[item.url];
       if (prev) {
-        // 已存在同一真实商品链接：更新实时价格与标题
-        if (prev.priceCny !== item.priceCny || prev.status === "ignored") {
+        if (prev.priceCny !== item.priceCny || prev.title !== item.title || prev.status === "ignored") {
           prev.priceCny = item.priceCny;
           prev.originalPrice = item.originalPrice;
           prev.title = item.title;
+          prev.cardId = item.cardId;
+          prev.detectedPlayerId = item.detectedPlayerId;
+          prev.detectedGrade = item.detectedGrade;
           prev.listedAt = item.listedAt;
           prev.status = "new";
           updated += 1;
@@ -244,7 +250,7 @@
       existingUrlMap[item.url] = item;
       added += 1;
 
-      const ev = Engine.evaluateListing(item, state.cards, state.sales, state.settings, state.noiseRules);
+      const ev = Engine.evaluateListing(item, state.cards, state.sales, state.settings, state.noiseRules, state.players);
       if (ev.isDeal) {
         dealHits += 1;
         if (!firstDealEval) firstDealEval = ev;
@@ -258,9 +264,10 @@
       ui.tab = "radar";
       render();
       showToast(
-        `✅ 已从${esc(sourceLabel)}导入 <strong>${added}</strong> 条真实在售商品${updated ? `（更新 ${updated} 条）` : ""}！` +
-          (dealHits ? `<br/>🔥 命中 <strong>${dealHits}</strong> 条低于历史价捡漏！` : "") +
-          (blockedHits ? ` · 🛡️ 自动拦截 ${blockedHits} 条噪音` : ""),
+        `✅ 已自动完成多平台比价：入库 <strong>${added}</strong> 条目标球星卡${updated ? `（更新 ${updated} 条）` : ""}` +
+          (filteredOutCount ? `，已剔除 ${filteredOutCount} 条非目标球星/球衣` : "") +
+          (dealHits ? `<br/>🔥 发现 <strong>${dealHits}</strong> 条低于历史成交价的好价！` : "") +
+          (blockedHits ? ` · 🛡️ 隐藏 ${blockedHits} 条引流/复刻噪音` : ""),
         dealHits ? "success" : "info"
       );
       if (firstDealEval) {
@@ -273,9 +280,10 @@
   // ==================== 视图 1：真实在售比价与捡漏雷达 ====================
   function renderRadarView() {
     const allEval = getEvaluatedListings();
+    const validEval = allEval.filter((e) => !e.noise.isBlocked && e.matchMode !== "none");
     const totalDeals = allEval.filter((e) => e.isDeal).length;
     const totalSteals = allEval.filter((e) => e.dealTier === "steal").length;
-    const blockedCount = allEval.filter((e) => e.noise.isBlocked).length;
+    const blockedCount = allEval.filter((e) => e.noise.isBlocked || e.matchMode === "none").length;
     const watchedCards = state.cards.filter((c) => c.watchEnabled).length;
     const rawCardCount = state.cards.filter((c) => c.isRaw || String(c.grade || "").includes("Raw")).length;
     const gradedCardCount = state.cards.length - rawCardCount;
@@ -283,16 +291,22 @@
 
     const filtered = allEval
       .filter((e) => {
-        const pid = e.card ? e.card.playerId : e.listing.detectedPlayerId;
+        if (e.matchMode === "none") return false;
+        const pid = e.card ? e.card.playerId : e.autoComp ? e.autoComp.player.id : e.listing.detectedPlayerId;
         if (pid && !playerFilterMatches(pid)) return false;
         if (!pid && ui.playerFilter !== "all") return false;
-        if (e.card && !gradeFilterMatches(e.card)) return false;
+
+        // 同时支持精准卡库和智能同级比价的裸卡/评级筛选
+        const effGrade = e.card ? e.card.grade : e.autoComp ? e.autoComp.grade : e.listing.detectedGrade || "Raw 裸卡";
+        const pseudoCard = { grade: effGrade, isRaw: String(effGrade).includes("Raw") };
+        if (!gradeFilterMatches(pseudoCard)) return false;
+
         if (ui.platformFilter !== "all" && e.listing.platform !== ui.platformFilter) return false;
         if (ui.onlyDeals && !e.isDeal) return false;
         if (state.settings.hideBlockedNoise && e.noise.isBlocked) return false;
         if (ui.searchQuery.trim()) {
           const q = ui.searchQuery.trim().toLowerCase();
-          const hay = `${e.listing.title} ${e.listing.description} ${e.card ? e.card.setName : ""}`.toLowerCase();
+          const hay = `${e.listing.title} ${e.listing.description} ${e.card ? e.card.setName : e.autoComp ? e.autoComp.label : ""}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
@@ -300,7 +314,6 @@
       .sort((a, b) => {
         if (a.noise.isBlocked !== b.noise.isBlocked) return a.noise.isBlocked ? 1 : -1;
         if (a.isDeal !== b.isDeal) return a.isDeal ? -1 : 1;
-        if (Boolean(a.card) !== Boolean(b.card)) return a.card ? -1 : 1;
         return b.discountPct - a.discountPct;
       });
 
@@ -311,20 +324,23 @@
           .map((item) => {
             const l = item.listing;
             const c = item.card;
-            const playerId = c ? c.playerId : l.detectedPlayerId;
+            const ac = item.autoComp;
+            const pc = item.platformComps;
+            const playerId = c ? c.playerId : ac ? ac.player.id : l.detectedPlayerId;
             const player = playerId ? getPlayerById(playerId) : null;
+            const effGrade = c ? c.grade : ac ? ac.grade : l.detectedGrade || "Raw 裸卡";
             const plat = Seed.PLATFORMS[l.platform] || { name: l.platform };
             const platClass = l.platform === "xianyu" ? "tag-xianyu" : l.platform === "cardhobby" ? "tag-cardhobby" : "tag-ebay";
 
-            let statusTag = `<span class="tag tag-grade">略高于均价</span>`;
+            let statusTag = `<span class="tag tag-grade">略高于历史均价</span>`;
             if (item.dealTier === "blocked") {
               statusTag = `<span class="tag tag-blocked">⛔ 已拦截噪音</span>`;
             } else if (item.dealTier === "steal") {
               statusTag = `<span class="tag tag-steal">🔥 强力捡漏 (-${item.discountPct}%)</span>`;
             } else if (item.dealTier === "good") {
-              statusTag = `<span class="tag tag-good">🎯 命中提醒 (≤历史价 ${item.discountPct >= 0 ? `-${item.discountPct}%` : ""})</span>`;
-            } else if (item.dealTier === "unmatched") {
-              statusTag = `<span class="tag tag-unmatched">🔍 待指定对比卡种</span>`;
+              statusTag = `<span class="tag tag-good">🎯 低于历史价 (-${item.discountPct}%)</span>`;
+            } else if (item.dealTier === "fair") {
+              statusTag = `<span class="tag tag-unmatched">接近市场行情</span>`;
             }
 
             const flagsHtml = item.noise.flags.length
@@ -338,25 +354,41 @@
                 </div>`
               : "";
 
-            const diffText = !c
-              ? `<span class="discount-badge tag-unmatched">在左侧下拉框指定具体卡种即可比价</span>`
-              : item.diffCny <= 0
-              ? `<span class="discount-badge tag-steal">低于历史中位数 ¥${Math.abs(item.diffCny).toLocaleString("zh-CN")} (-${item.discountPct}%)</span>`
-              : `<span class="discount-badge tag-grade">高于历史中位数 +¥${item.diffCny.toLocaleString("zh-CN")} (+${Math.abs(item.discountPct)}%)</span>`;
+            const diffText =
+              item.diffCny <= 0
+                ? `<span class="discount-badge tag-steal">低于综合中位数 ¥${Math.abs(item.diffCny).toLocaleString("zh-CN")} (-${item.discountPct}%)</span>`
+                : `<span class="discount-badge tag-grade">高于综合中位数 +¥${item.diffCny.toLocaleString("zh-CN")} (+${Math.abs(item.discountPct)}%)</span>`;
 
-            // 未精确命中时，提供该球员下的标准卡下拉选择以便 1 秒绑定比价
-            const bindCandidates = !c
-              ? state.cards.filter((x) => !playerId || x.playerId === playerId)
-              : [];
-            const bindSelectHtml = !c
-              ? `<div class="deal-match-line" style="margin-top:6px;">
-                  ${player ? `<span class="roster-dot" style="background:${player.color}"></span><strong>${esc(player.shortZh)}</strong>` : "<span>未精确匹配卡种</span>"}
-                  <select class="select" style="padding:3px 8px;font-size:12px;max-width:340px;" data-bind-card="${l.id}">
-                    <option value="">-- 选择要对比的历史标准卡（含裸卡/评级卡）--</option>
-                    ${bindCandidates
-                      .map((cand) => `<option value="${cand.id}">[${esc(getPlayerById(cand.playerId).shortZh)}] ${esc(cand.year)} ${esc(cand.setName)} · ${esc(cand.parallel)} (${esc(cand.grade)})</option>`)
-                      .join("")}
-                  </select>
+            // 直接展示 eBay / 卡淘 / 闲鱼三平台历史成交对比条（无需点开再手动对比！）
+            const compsStripHtml = pc
+              ? `<div class="comps-strip">
+                  <span class="tag ${item.matchMode === "exact" ? "tag-good" : "tag-unmatched"}" style="font-size:11px;">
+                    ${item.matchMode === "exact" ? "📌 精准同款历史价" : "🤖 智能同级多平台参考"}
+                  </span>
+                  <span class="comp-chip"><i class="comp-dot" style="background:#3b82f6"></i>eBay 均价 <strong>${Engine.formatCny(pc.ebayAvg)}</strong></span>
+                  <span class="comp-chip"><i class="comp-dot" style="background:#f97316"></i>卡淘均价 <strong>${Engine.formatCny(pc.cardhobbyAvg)}</strong></span>
+                  <span class="comp-chip"><i class="comp-dot" style="background:#facc15"></i>闲鱼均价 <strong>${Engine.formatCny(pc.xianyuAvg)}</strong></span>
+                  <span class="comp-chip">综合中位数 <strong class="text-accent">${Engine.formatCny(item.median)}</strong></span>
+                </div>`
+              : "";
+
+            const matchLineHtml = c
+              ? `<div class="deal-match-line">
+                  <span class="roster-dot" style="background:${player.color}"></span>
+                  <strong>${esc(player.shortZh)}</strong>
+                  <span>${esc(c.year)} ${esc(c.setName)} · ${esc(c.parallel)} ${esc(c.serial)}</span>
+                  <span class="text-muted">| 样本 ${item.stats.count} 笔</span>
+                  ${
+                    (c.isRaw || String(c.grade).includes("Raw")) && c.gradeRef && (c.gradeRef["PSA 10"] || c.gradeRef["PSA 9"] || c.gradeRef["BGS 9.5"])
+                      ? `<span class="text-accent">| 送评参考：${c.gradeRef["PSA 10"] ? `PSA 10 约 ${Engine.formatCny(c.gradeRef["PSA 10"])}` : c.gradeRef["BGS 9.5"] ? `BGS 9.5 约 ${Engine.formatCny(c.gradeRef["BGS 9.5"])}` : `PSA 9 约 ${Engine.formatCny(c.gradeRef["PSA 9"])}`}</span>`
+                      : ""
+                  }
+                </div>`
+              : ac
+              ? `<div class="deal-match-line">
+                  <span class="roster-dot" style="background:${ac.player.color}"></span>
+                  <strong>${esc(ac.player.shortZh)}</strong>
+                  <span>自动识别：${esc(ac.label)}</span>
                 </div>`
               : "";
 
@@ -367,27 +399,14 @@
                     <span class="tag tag-real">✓ 真实在售</span>
                     <span class="tag ${platClass}">${esc(plat.name)}</span>
                     ${statusTag}
-                    ${c ? renderGradeBadge(c.grade) : l.detectedGrade ? renderGradeBadge(l.detectedGrade) : ""}
+                    ${renderGradeBadge(effGrade)}
                     ${c && c.isRookie ? `<span class="tag tag-rc">RC 新秀</span>` : ""}
                     <span class="text-muted">· ${esc(l.listedAt || "刚刚采集")}</span>
                   </div>
                   <div class="deal-title">${esc(l.title)}</div>
                   ${l.description ? `<div class="deal-sub">${esc(l.description)}</div>` : ""}
-                  ${
-                    c
-                      ? `<div class="deal-match-line">
-                          <span class="roster-dot" style="background:${player.color}"></span>
-                          <strong>${esc(player.shortZh)}</strong>
-                          <span>${esc(c.year)} ${esc(c.setName)} · ${esc(c.parallel)} ${esc(c.serial)}</span>
-                          <span class="text-muted">| 样本 ${item.stats.count} 笔</span>
-                          ${
-                            (c.isRaw || String(c.grade).includes("Raw")) && c.gradeRef && (c.gradeRef["PSA 10"] || c.gradeRef["PSA 9"] || c.gradeRef["BGS 9.5"])
-                              ? `<span class="text-accent">| 送评参考：${c.gradeRef["PSA 10"] ? `PSA 10 约 ${Engine.formatCny(c.gradeRef["PSA 10"])}` : c.gradeRef["BGS 9.5"] ? `BGS 9.5 约 ${Engine.formatCny(c.gradeRef["BGS 9.5"])}` : `PSA 9 约 ${Engine.formatCny(c.gradeRef["PSA 9"])}`}</span>`
-                              : ""
-                          }
-                        </div>`
-                      : bindSelectHtml
-                  }
+                  ${matchLineHtml}
+                  ${compsStripHtml}
                   ${flagsHtml}
                 </div>
                 <div class="deal-right">
@@ -396,12 +415,13 @@
                       ${Engine.formatCny(l.effectivePriceCny)}
                     </div>
                     <div class="price-ref">
-                      ${c ? `历史去极值中位数：<strong>${Engine.formatCny(item.median)}</strong>` : `原币种标价：${l.currency === "USD" ? `$${l.originalPrice} USD` : `¥${l.originalPrice}`}`}
+                      多平台综合中位数：<strong>${Engine.formatCny(item.median)}</strong>
                     </div>
                     ${item.noise.isBlocked ? `<span class="discount-badge tag-blocked">非真实成交价，已拦截</span>` : diffText}
                   </div>
                   <div class="deal-actions">
                     ${c ? `<button class="btn btn-sm" data-open-card="${c.id}">📈 历史走势</button>` : ""}
+                    ${pc && pc.ebaySoldUrl ? `<a class="btn btn-sm" href="${esc(pc.ebaySoldUrl)}" target="_blank" rel="noopener">核验 eBay 成交 ↗</a>` : ""}
                     ${item.isDeal ? `<button class="btn btn-sm btn-green" data-push-deal="${l.id}">🔔 推送手机</button>` : ""}
                     ${l.url ? `<a class="btn btn-sm btn-primary" href="${esc(l.url)}" target="_blank" rel="noopener">直达购买 ↗</a>` : ""}
                     <button class="btn btn-sm" data-ignore-listing="${l.id}" title="移除此条">✕</button>
@@ -412,9 +432,11 @@
           })
           .join("")
       : `<div class="empty-state">
-          <div style="font-size:16px;font-weight:700;color:var(--text);margin-bottom:8px;">当前列表仅展示 100% 真实在售商品（已清零所有虚拟演示数据）</div>
-          <div style="font-size:13px;max-width:620px;margin:0 auto 14px;">
-            请先将上方的 <strong>「🏀 闲鱼/eBay 一键比价」</strong> 按钮拖到浏览器书签栏 → 点击任一球星去已登录的闲鱼搜索页 → 点一下书签栏里的该按钮，当前页所有<strong>真实在售商品链接</strong>就会 1 秒导入这里并自动比对历史成交价！
+          <div style="font-size:16px;font-weight:700;color:var(--text);margin-bottom:8px;">
+            ${allEval.length ? "当前筛选下暂无命中项（可取消勾选「只看命中捡漏」或「隐藏已拦截噪音」查看全部）" : "等待一键采入真实在售商品（已升级 v2 精准提取与三平台自动比价）"}
+          </div>
+          <div style="font-size:13px;max-width:650px;margin:0 auto 14px;">
+            请将上方全新的 <strong>「🏀 闲鱼/eBay 一键比价 v2」</strong> 拖到书签栏（覆盖旧版）→ 点击任一球星去已登录的闲鱼搜索页 → 点一下书签，系统将<strong>自动剔除非目标球星/球衣、自动比对 eBay/卡淘/闲鱼三平台历史价</strong>并直接把结果排好序呈现给你！
           </div>
           <div class="topbar-actions" style="justify-content:center;">
             <button class="btn btn-primary" id="btnEmptyBatchImport">📥 批量粘贴真实商品链接</button>
@@ -426,7 +448,7 @@
       <div class="topbar">
         <div>
           <div class="page-title">🎯 真实在售比价与捡漏雷达</div>
-          <div class="page-desc">拒绝假链接：列表 100% 为真实在售商品直达链接，自动比对 300+ 款裸卡/评级卡历史成交中位数并过滤引流复刻</div>
+          <div class="page-desc">全自动过滤无关商品并直接呈现 eBay / 卡淘 / 闲鱼三平台历史成交价对比，低于行情一眼锁定直达购买</div>
         </div>
         <div class="topbar-actions">
           <button class="btn btn-green" id="btnBatchImport">📥 批量粘贴导入</button>
@@ -435,31 +457,31 @@
         </div>
       </div>
 
-      <!-- 一键采入闲鱼/eBay真实在售商品工作区 -->
+      <!-- 一键采入闲鱼/eBay真实在售商品工作区 v2 -->
       <div class="bookmarklet-panel">
         <div class="bookmarklet-head">
           <div>
-            <div style="font-size:15px;font-weight:700;">⚡ 闲鱼 / eBay 真实商品「一键比价」书签工具</div>
-            <div class="text-muted" style="font-size:12px;">合规免封号：直接提取你浏览器已登录闲鱼/eBay页面上的真实在售商品与详情页链接，1 秒全量比价</div>
+            <div style="font-size:15px;font-weight:700;">⚡ 闲鱼 / eBay 真实商品「一键比价 v2」（请拖到书签栏替换旧版）</div>
+            <div class="text-muted" style="font-size:12px;">v2 已修复闲鱼大额价格截断（如 ¥2500）与标题断字，自动剔除非 7 位球星及球衣，采入即直接完成三平台历史价对比</div>
           </div>
           <div class="topbar-actions">
-            <a class="bookmarklet-drag" id="bookmarkletDragBtn" href="${esc(bookmarkletHref)}" title="按住鼠标左键拖到浏览器顶部书签栏！">🏀 闲鱼/eBay 一键比价</a>
-            <button class="btn btn-sm" id="btnCopyBookmarklet">📋 复制书签代码</button>
+            <a class="bookmarklet-drag" id="bookmarkletDragBtn" href="${esc(bookmarkletHref)}" title="按住鼠标左键拖到浏览器顶部书签栏！">🏀 闲鱼/eBay 一键比价 v2</a>
+            <button class="btn btn-sm" id="btnCopyBookmarklet">📋 复制 v2 书签代码</button>
           </div>
         </div>
 
         <div class="step-strip">
           <div class="step-box">
-            <strong>第 1 步 · 安装书签（仅需 1 次）</strong>
-            按住右侧橙色按钮拖到浏览器顶部书签栏（若隐藏请按 <code>Ctrl+Shift+B</code> 显示书签栏）。
+            <strong>第 1 步 · 更新 v2 书签</strong>
+            删掉旧书签，把右侧橙色 <strong>v2 按钮</strong>拖到浏览器书签栏（若隐藏按 <code>Ctrl+Shift+B</code>）。
           </div>
           <div class="step-box">
-            <strong>第 2 步 · 登录并打开闲鱼/eBay</strong>
-            点击下方任一球星打开搜索页（<strong>请先登录闲鱼账号</strong>，否则未登录状态搜索结果为空）。
+            <strong>第 2 步 · 打开已登录的闲鱼/eBay</strong>
+            点下方球星链接打开搜索页（确认闲鱼已登录且刷出商品）。
           </div>
           <div class="step-box">
-            <strong>第 3 步 · 点击书签一键比价</strong>
-            在商品列表页点书签栏的<strong>「🏀 闲鱼/eBay 一键比价」</strong>，自动带回所有真实商品链接并标出低价漏！
+            <strong>第 3 步 · 一键自动比完三平台价</strong>
+            点击书签栏 <strong>v2 按钮</strong>，自动剔除无关商品并直接呈现 eBay/卡淘/闲鱼对比价，无需手动逐个核对！
           </div>
         </div>
 
@@ -481,12 +503,12 @@
         <div class="kpi-card">
           <div class="kpi-label"><span>真实在售命中捡漏</span><span>🎯</span></div>
           <div class="kpi-value text-green">${totalDeals}</div>
-          <div class="kpi-sub">当前已采入真实商品 ${allEval.length} 条（强力捡漏 ${totalSteals} 条）</div>
+          <div class="kpi-sub">有效已比价真卡 ${validEval.length} 条（强力捡漏 ${totalSteals} 条）</div>
         </div>
         <div class="kpi-card">
-          <div class="kpi-label"><span>已自动拦截噪音</span><span>🛡️</span></div>
+          <div class="kpi-label"><span>已自动隐藏噪音</span><span>🛡️</span></div>
           <div class="kpi-value text-red">${blockedCount}</div>
-          <div class="kpi-sub">引流占位价 / DIY 复刻 / 异常低价</div>
+          <div class="kpi-sub">引流占位价 / DIY 复刻（默认已隐藏）</div>
         </div>
         <div class="kpi-card">
           <div class="kpi-label"><span>基准比价卡库</span><span>🃏</span></div>
@@ -1797,8 +1819,8 @@ git pull origin main
 
   async function handleIncomingHash() {
     const imported = Importer.consumeHashImport();
-    if (imported && imported.length) {
-      await ingestRealItems(imported, "闲鱼/eBay一键比价书签");
+    if (imported && imported.items && imported.items.length) {
+      await ingestRealItems(imported.items, "闲鱼/eBay一键比价 v2", imported.skipped || 0);
     }
   }
 

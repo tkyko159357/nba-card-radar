@@ -1017,6 +1017,37 @@ body.theme-light .code-block {
   color: #93c5fd;
 }
 
+.comps-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 7px 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 12px;
+  align-items: center;
+}
+
+.comp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-muted);
+}
+
+.comp-chip strong {
+  color: var(--text);
+}
+
+.comp-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
 @media (max-width: 900px) {
   .step-strip {
     grid-template-columns: 1fr;

@@ -9,7 +9,7 @@
     intlShippingCny: 95,
     includeLandedCost: false,
     globalAlertRatio: 1.0,
-    hideBlockedNoise: false,
+    hideBlockedNoise: true,
     soundEnabled: true,
     browserNotifyEnabled: true,
     theme: "dark",
@@ -71,14 +71,17 @@
       };
     }
 
-    // 保留用户手动新增的自定义卡、自定义成交记录，以及真实在售线索（自动清理旧版模拟演示数据）
+    // 保留用户手动新增的自定义卡与自定义成交记录；升级到 v4 时清理旧版书签采入的断字/错价/非目标球星记录
     const customCards = (parsed.cards || []).filter((c) => String(c.id || "").startsWith("custom-"));
     const customSales = (parsed.sales || []).filter((s) => String(s.id || "").startsWith("sale-"));
-    const realListings = (parsed.listings || []).filter((l) => {
-      const id = String(l.id || "");
-      if (id.startsWith("lst-10") || id.startsWith("lst-20") || id.startsWith("lst-sim-")) return false;
-      return true;
-    });
+    const realListings =
+      currentVer < 4
+        ? []
+        : (parsed.listings || []).filter((l) => {
+            const id = String(l.id || "");
+            if (id.startsWith("lst-10") || id.startsWith("lst-20") || id.startsWith("lst-sim-")) return false;
+            return true;
+          });
 
     // 保留用户对旧卡调整过的 watchEnabled / targetPriceCny / alertRatio
     const prevCardMap = {};
@@ -102,7 +105,7 @@
 
     const merged = {
       ...base,
-      version: "3.0.0",
+      version: "4.0.0",
       catalogVersion: targetVer,
       cards: mergedCards,
       sales: [...base.sales, ...customSales],
@@ -110,6 +113,7 @@
       settings: {
         ...base.settings,
         ...(parsed.settings || {}),
+        hideBlockedNoise: true,
         channels: { ...base.settings.channels, ...((parsed.settings && parsed.settings.channels) || {}) },
         sync: { ...base.settings.sync, ...((parsed.settings && parsed.settings.sync) || {}) }
       },
