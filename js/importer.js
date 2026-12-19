@@ -1,9 +1,6 @@
 /**
- * CourtSide Radar - 真实在售商品一键采入比价引擎 v2（支持闲鱼 / eBay / 卡淘）
- * 修复：
- * 1. 使用 DOM 节点 textContent 精准提取价格与标题，彻底解决闲鱼 span 拆分导致“¥2500→¥2”截断与标题断字问题
- * 2. 支持“万”单位价格换算（如 ¥1.2万 -> 12000）与千分位逗号
- * 3. 采入阶段即自动过滤非 7 位目标球星（如文班、戴维斯）与非球星卡周边（如落场球衣、球鞋）
+ * CourtSide Radar - 真实在售商品一键采入比价引擎 v3（支持闲鱼 / eBay / 卡淘）
+ * 修复 v2 书签内单行注释导致压缩后无法执行的语法错误，并新增自动提取卖家实拍主图。
  */
 (function (global) {
   const HOSTED_APP_URL = "https://tkyko159357.github.io/nba-card-radar/";
@@ -17,6 +14,7 @@
 
   function buildBookmarkletCode(appUrl) {
     const target = (appUrl || getAppTargetUrl()).replace(/#.*$/, "");
+    /* 严禁在下方 fn 函数体内使用 // 单行注释，避免压缩成单行书签时截断代码 */
     const fn = function (TARGET_URL) {
       try {
         var host = location.hostname.toLowerCase();
@@ -107,7 +105,7 @@
         }
 
         function extractTitleFromCard(cardEl) {
-          var sels = ['[class*="row1"]', '[class*="main-title"]', '[class*="title"]', '[class*="Title"]', '[class*="desc"]', 'h3', 'h2'];
+          var sels = ['[class*="row1"]', '[class*="main-title"]', '[class*="title"]', '[class*="Title"]', '[class*="desc"]', "h3", "h2"];
           for (var s = 0; s < sels.length; s++) {
             var el = cardEl.querySelector(sels[s]);
             if (el) {
@@ -127,6 +125,21 @@
           }
           if (bestTitle) return bestTitle.slice(0, 110);
           return (cardEl.textContent || "").replace(/[¥￥]\s*\d+(?:,\d{3})*(?:\.\d+)?万?/g, "").replace(/\d+\+?人想要/g, "").replace(/\s+/g, " ").trim().slice(0, 100);
+        }
+
+        function extractImageFromCard(cardEl) {
+          var imgs = Array.prototype.slice.call(cardEl.querySelectorAll("img"));
+          for (var k = 0; k < imgs.length; k++) {
+            var im = imgs[k];
+            var src = im.currentSrc || im.getAttribute("src") || im.getAttribute("data-src") || "";
+            if (!src || src.indexOf("data:") === 0) continue;
+            if (src.indexOf("//") === 0) src = "https:" + src;
+            if (src.indexOf("http") !== 0) continue;
+            if (im.width && im.width < 48) continue;
+            if (/avatar|icon|logo|badge/i.test(src)) continue;
+            return src.slice(0, 260);
+          }
+          return "";
         }
 
         var links = Array.prototype.slice.call(document.querySelectorAll("a[href]"));
@@ -165,7 +178,6 @@
 
           seen[cleanUrl] = true;
 
-          // 自动剔除非目标 7 位球星及球衣/球鞋周边
           if (!hasTargetPlayer(title) || isNonCardMerch(title)) {
             skippedUnrelated += 1;
             continue;
@@ -176,13 +188,14 @@
             t: title,
             v: price,
             c: plat === "ebay" ? "USD" : "CNY",
-            u: cleanUrl
+            u: cleanUrl,
+            m: extractImageFromCard(box)
           });
-          if (items.length >= 30) break;
+          if (items.length >= 26) break;
         }
 
         if (!items.length) {
-          alert("当前页面未找到目标 7 位球星的在售球星卡（已自动跳过 " + skippedUnrelated + " 条非目标球星或球衣周边）。\n提示：请确认已在闲鱼/eBay网页版登录账号，并搜索乔丹/科比/詹姆斯/邓肯/吉诺比利/帕克/莱昂纳德的球星卡！");
+          alert("当前页面未找到目标 7 位球星的在售球星卡（已自动跳过 " + skippedUnrelated + " 条非目标球星或球衣周边）。\n提示：请确认已在闲鱼/eBay网页版登录账号并加载出球星卡列表！");
           return;
         }
 
@@ -202,7 +215,7 @@
       }
     };
 
-    const body = fn.toString().replace(/\s+/g, " ");
+    const body = fn.toString().replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s+/g, " ");
     return `javascript:(${body})(${JSON.stringify(target)});`;
   }
 
@@ -245,7 +258,8 @@
           v: Number(x.v || x.priceCny || x.price),
           c: x.c || x.currency || "CNY",
           u: String(x.u || x.url).trim(),
-          s: x.s || x.sellerName || ""
+          s: x.s || x.sellerName || "",
+          m: x.m || x.imageUrl || ""
         }));
     }
 
@@ -320,11 +334,11 @@
           sellerCredit: "真实在售",
           listedAt: it.listedAt || nowStr,
           url: String(it.u).trim(),
+          imageUrl: it.m || it.imageUrl || "",
           isVerifiedReal: true,
           status: "new"
         };
       })
-      // 导入端再次把关：只保留 7 位目标球星的商品（除非用户手工已指定 cardId）
       .filter((item) => Boolean(item.cardId || item.detectedPlayerId));
   }
 

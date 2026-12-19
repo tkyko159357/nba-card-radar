@@ -1048,6 +1048,116 @@ body.theme-light .code-block {
   display: inline-block;
 }
 
+/* 球星卡图鉴与实拍缩略图样式 */
+.card-thumb-box {
+  position: relative;
+  border-radius: 8px;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.card-thumb-box img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.card-thumb-xs {
+  width: 46px;
+  height: 68px;
+}
+
+.card-thumb-sm {
+  width: 68px;
+  height: 98px;
+}
+
+.card-thumb-md {
+  width: 86px;
+  height: 120px;
+}
+
+.card-thumb-lg {
+  width: 152px;
+  height: 236px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+}
+
+.thumb-real-dot {
+  position: absolute;
+  left: 4px;
+  top: 4px;
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(16, 185, 129, 0.92);
+  color: #fff;
+}
+
+.deal-left-flex {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+}
+
+.comps-hero-layout {
+  display: grid;
+  grid-template-columns: 164px 1fr;
+  gap: 18px;
+  align-items: start;
+}
+
+.card-gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+  gap: 14px;
+}
+
+.gallery-card {
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px;
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.15s ease;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+}
+
+.gallery-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--accent);
+}
+
+.gallery-card.selected-row {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.gallery-card .card-thumb-box {
+  width: 132px;
+  height: 198px;
+}
+
+@media (max-width: 720px) {
+  .comps-hero-layout {
+    grid-template-columns: 1fr;
+  }
+  .deal-left-flex {
+    flex-direction: column;
+  }
+}
+
 @media (max-width: 900px) {
   .step-strip {
     grid-template-columns: 1fr;

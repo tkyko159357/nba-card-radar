@@ -5,6 +5,7 @@
   const Storage = global.CardRadarStorage;
   const Engine = global.CardRadarEngine;
   const Charts = global.CardRadarCharts;
+  const CardArt = global.CardRadarArt;
   const Notifier = global.CardRadarNotifier;
   const Importer = global.CardRadarImporter;
   const Seed = global.CardRadarSeed;
@@ -12,6 +13,7 @@
   let state = Storage.loadState();
   let ui = {
     tab: "radar", // radar | comps | parser | watchlist | settings
+    compsViewMode: "gallery", // gallery | table
     playerFilter: "all", // all | spurs | jordan | kobe | ...
     gradeFilter: "all", // all | raw | graded | PSA 10 | PSA 9 | BGS 9.5
     categoryFilter: "all", // all | rc | parallel | insert | auto | base
@@ -392,22 +394,36 @@
                 </div>`
               : "";
 
+            const thumbCard = c || {
+              year: l.detectedYear || "现代",
+              brand: l.detectedSeries || "NBA",
+              setName: l.title.slice(0, 20),
+              parallel: l.detectedParallel || "Base",
+              serial: l.detectedSerial || "",
+              grade: effGrade,
+              isRookie: /rc|新秀/i.test(l.title)
+            };
+            const thumbHtml = CardArt.renderCardThumbHtml(thumbCard, player, l.imageUrl, "md");
+
             return `
               <div class="deal-card tier-${item.dealTier}">
-                <div>
-                  <div class="deal-meta">
-                    <span class="tag tag-real">✓ 真实在售</span>
-                    <span class="tag ${platClass}">${esc(plat.name)}</span>
-                    ${statusTag}
-                    ${renderGradeBadge(effGrade)}
-                    ${c && c.isRookie ? `<span class="tag tag-rc">RC 新秀</span>` : ""}
-                    <span class="text-muted">· ${esc(l.listedAt || "刚刚采集")}</span>
+                <div class="deal-left-flex">
+                  ${thumbHtml}
+                  <div style="flex:1;min-width:0;">
+                    <div class="deal-meta">
+                      <span class="tag tag-real">✓ 真实在售</span>
+                      <span class="tag ${platClass}">${esc(plat.name)}</span>
+                      ${statusTag}
+                      ${renderGradeBadge(effGrade)}
+                      ${c && c.isRookie ? `<span class="tag tag-rc">RC 新秀</span>` : ""}
+                      <span class="text-muted">· ${esc(l.listedAt || "刚刚采集")}</span>
+                    </div>
+                    <div class="deal-title">${esc(l.title)}</div>
+                    ${l.description ? `<div class="deal-sub">${esc(l.description)}</div>` : ""}
+                    ${matchLineHtml}
+                    ${compsStripHtml}
+                    ${flagsHtml}
                   </div>
-                  <div class="deal-title">${esc(l.title)}</div>
-                  ${l.description ? `<div class="deal-sub">${esc(l.description)}</div>` : ""}
-                  ${matchLineHtml}
-                  ${compsStripHtml}
-                  ${flagsHtml}
                 </div>
                 <div class="deal-right">
                   <div class="price-block">
@@ -457,31 +473,31 @@
         </div>
       </div>
 
-      <!-- 一键采入闲鱼/eBay真实在售商品工作区 v2 -->
+      <!-- 一键采入闲鱼/eBay真实在售商品工作区 v3 -->
       <div class="bookmarklet-panel">
         <div class="bookmarklet-head">
           <div>
-            <div style="font-size:15px;font-weight:700;">⚡ 闲鱼 / eBay 真实商品「一键比价 v2」（请拖到书签栏替换旧版）</div>
-            <div class="text-muted" style="font-size:12px;">v2 已修复闲鱼大额价格截断（如 ¥2500）与标题断字，自动剔除非 7 位球星及球衣，采入即直接完成三平台历史价对比</div>
+            <div style="font-size:15px;font-weight:700;">⚡ 闲鱼 / eBay 真实商品「一键比价 v3」（已修复点击无响应 + 自动抓实拍图）</div>
+            <div class="text-muted" style="font-size:12px;">请删掉旧书签并将下方橙色 v3 按钮重新拖到书签栏；提取时自动修复大额价格、剔除无关球星/球衣并带回实拍主图</div>
           </div>
           <div class="topbar-actions">
-            <a class="bookmarklet-drag" id="bookmarkletDragBtn" href="${esc(bookmarkletHref)}" title="按住鼠标左键拖到浏览器顶部书签栏！">🏀 闲鱼/eBay 一键比价 v2</a>
-            <button class="btn btn-sm" id="btnCopyBookmarklet">📋 复制 v2 书签代码</button>
+            <a class="bookmarklet-drag" id="bookmarkletDragBtn" href="${esc(bookmarkletHref)}" title="按住鼠标左键拖到浏览器顶部书签栏！">🏀 闲鱼/eBay 一键比价 v3</a>
+            <button class="btn btn-sm" id="btnCopyBookmarklet">📋 复制 v3 书签代码</button>
           </div>
         </div>
 
         <div class="step-strip">
           <div class="step-box">
-            <strong>第 1 步 · 更新 v2 书签</strong>
-            删掉旧书签，把右侧橙色 <strong>v2 按钮</strong>拖到浏览器书签栏（若隐藏按 <code>Ctrl+Shift+B</code>）。
+            <strong>第 1 步 · 替换为 v3 书签</strong>
+            删掉书签栏里的旧版，按住右侧橙色 <strong>v3 按钮</strong>拖到书签栏（若隐藏按 <code>Ctrl+Shift+B</code>）。
           </div>
           <div class="step-box">
             <strong>第 2 步 · 打开已登录的闲鱼/eBay</strong>
             点下方球星链接打开搜索页（确认闲鱼已登录且刷出商品）。
           </div>
           <div class="step-box">
-            <strong>第 3 步 · 一键自动比完三平台价</strong>
-            点击书签栏 <strong>v2 按钮</strong>，自动剔除无关商品并直接呈现 eBay/卡淘/闲鱼对比价，无需手动逐个核对！
+            <strong>第 3 步 · 点击书签一键比价</strong>
+            点击书签栏 <strong>v3 按钮</strong>，自动带回实拍主图、真实商品链接及 eBay/卡淘/闲鱼三平台历史价！
           </div>
         </div>
 
@@ -584,6 +600,7 @@
         const chAvg = st.platformStats.cardhobby ? Engine.formatCny(st.platformStats.cardhobby.avg) : "-";
         return `
           <tr class="${c.id === ui.selectedCardId ? "selected-row" : ""}" data-select-card="${c.id}">
+            <td>${CardArt.renderCardThumbHtml(c, p, "", "xs")}</td>
             <td>
               <div style="display:flex;align-items:center;gap:7px;">
                 <span class="roster-dot" style="background:${p.color}"></span>
@@ -600,7 +617,6 @@
             <td>${ebayAvg}</td>
             <td>${chAvg}</td>
             <td class="${trendCls}"><strong>${trendStr}</strong></td>
-            <td>${st.count} 笔</td>
             <td>
               <button class="btn btn-sm" data-open-card="${c.id}">详情</button>
             </td>
@@ -609,14 +625,35 @@
       })
       .join("");
 
+    const galleryHtml = filteredCards
+      .map((c) => {
+        const p = getPlayerById(c.playerId);
+        const st = Engine.computeCardStats(c, state.sales, state.settings);
+        return `
+          <div class="gallery-card ${c.id === ui.selectedCardId ? "selected-row" : ""}" data-select-card="${c.id}">
+            ${CardArt.renderCardThumbHtml(c, p, "", "md")}
+            <div style="font-size:12px;font-weight:700;line-height:1.35;">${esc(c.year)} ${esc(c.setName)}</div>
+            <div style="display:flex;gap:5px;flex-wrap:wrap;justify-content:center;">
+              ${renderGradeBadge(c.grade)}
+              ${renderCategoryBadge(c.category)}
+            </div>
+            <div style="font-size:16px;font-weight:800;color:var(--accent);">${Engine.formatCny(st.trimmedMedian)}</div>
+            <div class="text-muted" style="font-size:11px;">区间 ${Engine.formatCny(st.minPrice)} ~ ${Engine.formatCny(st.maxPrice)}</div>
+            <button class="btn btn-sm" style="width:100%;" data-open-card="${c.id}">📈 走势与实拍图</button>
+          </div>
+        `;
+      })
+      .join("");
+
+    const selectedPlayer = selectedCard ? getPlayerById(selectedCard.playerId) : null;
     const detailPanelHtml = selectedCard
       ? `
         <div class="panel">
           <div class="panel-header">
             <div>
               <div class="panel-title">
-                📈 ${esc(getPlayerById(selectedCard.playerId).shortZh)} · ${esc(selectedCard.year)} ${esc(selectedCard.setName)}
-                <span class="tag tag-grade" style="margin-left:6px;">${esc(selectedCard.grade)}</span>
+                📈 ${esc(selectedPlayer.shortZh)} · ${esc(selectedCard.year)} ${esc(selectedCard.setName)}
+                ${renderGradeBadge(selectedCard.grade)}
               </div>
               <div class="text-muted" style="font-size:12px;margin-top:3px;">
                 去极值中位数 <strong class="text-accent">${Engine.formatCny(selectedStats.trimmedMedian)}</strong> ·
@@ -626,12 +663,18 @@
             </div>
             <div class="topbar-actions">
               <button class="btn btn-sm btn-primary" data-add-sale-for="${selectedCard.id}">＋ 录入真实成交价</button>
+              <a class="btn btn-sm" href="https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(selectedCard.searchKeywords[1] || selectedCard.setName)}&LH_Sold=1&LH_Complete=1" target="_blank" rel="noopener">查 eBay 实卡图与成交 ↗</a>
               <a class="btn btn-sm" href="https://130point.com/sales/" target="_blank" rel="noopener">查 130point ↗</a>
-              <a class="btn btn-sm" href="https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(selectedCard.searchKeywords[1] || selectedCard.setName)}&LH_Sold=1&LH_Complete=1" target="_blank" rel="noopener">查 eBay Sold ↗</a>
             </div>
           </div>
 
-          <div id="compsMainChart"></div>
+          <div class="comps-hero-layout">
+            <div style="display:flex;flex-direction:column;align-items:center;gap:8px;">
+              ${CardArt.renderCardThumbHtml(selectedCard, selectedPlayer, "", "lg")}
+              <button class="btn btn-sm" style="width:100%;" data-open-card="${selectedCard.id}">🖼️ 放大 / 自定义实卡图</button>
+            </div>
+            <div id="compsMainChart"></div>
+          </div>
 
           <div class="two-col" style="margin-top:16px;">
             <div>
@@ -699,27 +742,35 @@
 
       <div class="panel">
         <div class="panel-header">
-          <div class="panel-title">球星卡行情总览（共 ${filteredCards.length} 张）</div>
+          <div class="panel-title">球星卡图鉴与行情总览（共 ${filteredCards.length} 张）</div>
+          <div class="topbar-actions">
+            <button class="btn btn-sm ${ui.compsViewMode === "gallery" ? "btn-primary" : ""}" id="btnModeGallery">🖼️ 图鉴画廊视图</button>
+            <button class="btn btn-sm ${ui.compsViewMode === "table" ? "btn-primary" : ""}" id="btnModeTable">📋 表格视图</button>
+          </div>
         </div>
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>球员</th>
-                <th>年份与系列</th>
-                <th>评级</th>
-                <th>去极值中位数</th>
-                <th>历史成交区间</th>
-                <th>eBay 均价</th>
-                <th>卡淘均价</th>
-                <th>近期趋势</th>
-                <th>样本量</th>
-                <th>操作</th>
-              </tr>
-            </thead>
-            <tbody>${rowsHtml}</tbody>
-          </table>
-        </div>
+        ${
+          ui.compsViewMode === "gallery"
+            ? `<div class="card-gallery-grid">${galleryHtml}</div>`
+            : `<div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>图鉴</th>
+                      <th>球员</th>
+                      <th>年份与系列</th>
+                      <th>评级</th>
+                      <th>去极值中位数</th>
+                      <th>历史成交区间</th>
+                      <th>eBay 均价</th>
+                      <th>卡淘均价</th>
+                      <th>近期趋势</th>
+                      <th>操作</th>
+                    </tr>
+                  </thead>
+                  <tbody>${rowsHtml}</tbody>
+                </table>
+              </div>`
+        }
       </div>
     `;
   }
@@ -1112,7 +1163,20 @@ git pull origin main
         </div>
         <button class="btn btn-sm" id="btnCloseModal">✕ 关闭</button>
       </div>
-      <div id="modalChartBox" style="margin-bottom:16px;"></div>
+      <div class="comps-hero-layout" style="margin-bottom:16px;">
+        <div style="display:flex;flex-direction:column;align-items:center;gap:8px;">
+          ${CardArt.renderCardThumbHtml(card, p, "", "lg")}
+          <a class="btn btn-sm" style="width:100%;" href="https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(card.searchKeywords[1] || card.setName)}" target="_blank" rel="noopener">🔍 看实卡高清图 ↗</a>
+        </div>
+        <div id="modalChartBox"></div>
+      </div>
+      <div class="field" style="margin-bottom:14px;">
+        <label>自定义此卡实拍图 URL（可选，粘贴任意图片网址替换默认系列图鉴）</label>
+        <div style="display:flex;gap:8px;">
+          <input class="input" style="flex:1;" id="inpCustomCardImg" placeholder="https://..." value="${esc(card.customImageUrl || "")}" />
+          <button class="btn btn-sm btn-primary" id="btnSaveCustomCardImg">保存实拍图</button>
+        </div>
+      </div>
       <div style="font-size:13px;font-weight:700;margin-bottom:8px;">不同评级价值对比</div>
       <div id="modalGradeBars" style="margin-bottom:16px;"></div>
       <div class="topbar-actions">
@@ -1127,6 +1191,13 @@ git pull origin main
     Charts.renderGradeComparison(document.getElementById("modalGradeBars"), card);
     document.getElementById("btnCloseModal").onclick = closeModal;
     document.getElementById("btnModalAddSale").onclick = () => openAddSaleModal(card.id);
+    document.getElementById("btnSaveCustomCardImg").onclick = () => {
+      card.customImageUrl = document.getElementById("inpCustomCardImg").value.trim();
+      persist();
+      showToast("已更新此卡展示图片！", "success");
+      openCardDetailModal(card.id);
+      render();
+    };
   }
 
   function openAddSaleModal(defaultCardId) {
@@ -1564,6 +1635,10 @@ git pull origin main
 
       document.getElementById("btnAddNewCard").onclick = openAddCardModal;
       document.getElementById("btnAddSaleGlobal").onclick = () => openAddSaleModal(ui.selectedCardId);
+      const btnGal = document.getElementById("btnModeGallery");
+      const btnTab = document.getElementById("btnModeTable");
+      if (btnGal) btnGal.onclick = () => { ui.compsViewMode = "gallery"; render(); };
+      if (btnTab) btnTab.onclick = () => { ui.compsViewMode = "table"; render(); };
       main.querySelectorAll("[data-add-sale-for]").forEach((btn) => {
         btn.onclick = () => openAddSaleModal(btn.dataset.addSaleFor);
       });
