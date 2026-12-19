@@ -6,6 +6,7 @@
   const Engine = global.CardRadarEngine;
   const Charts = global.CardRadarCharts;
   const Notifier = global.CardRadarNotifier;
+  const Importer = global.CardRadarImporter;
   const Seed = global.CardRadarSeed;
 
   let state = Storage.loadState();
@@ -22,7 +23,8 @@
     parserInput: {
       title: "",
       desc: "",
-      price: ""
+      price: "",
+      url: ""
     },
     parserResult: null
   };
@@ -207,7 +209,68 @@
     });
   }
 
-  // ==================== 视图 1：闲鱼捡漏雷达 ====================
+  // ==================== 真实在售商品批量入库与去重 ====================
+  async function ingestRealItems(rawItems, sourceLabel) {
+    if (!Array.isArray(rawItems) || !rawItems.length) return 0;
+    const normalized = Importer.normalizeRealItems(rawItems, state.cards, state.players, state.settings);
+    if (!normalized.length) return 0;
+
+    const existingUrlMap = {};
+    state.listings.forEach((l) => {
+      if (l.url) existingUrlMap[l.url] = l;
+    });
+
+    let added = 0;
+    let updated = 0;
+    let dealHits = 0;
+    let blockedHits = 0;
+    let firstDealEval = null;
+
+    normalized.forEach((item) => {
+      const prev = existingUrlMap[item.url];
+      if (prev) {
+        // 已存在同一真实商品链接：更新实时价格与标题
+        if (prev.priceCny !== item.priceCny || prev.status === "ignored") {
+          prev.priceCny = item.priceCny;
+          prev.originalPrice = item.originalPrice;
+          prev.title = item.title;
+          prev.listedAt = item.listedAt;
+          prev.status = "new";
+          updated += 1;
+        }
+        return;
+      }
+      state.listings.unshift(item);
+      existingUrlMap[item.url] = item;
+      added += 1;
+
+      const ev = Engine.evaluateListing(item, state.cards, state.sales, state.settings, state.noiseRules);
+      if (ev.isDeal) {
+        dealHits += 1;
+        if (!firstDealEval) firstDealEval = ev;
+      } else if (ev.noise.isBlocked) {
+        blockedHits += 1;
+      }
+    });
+
+    if (added > 0 || updated > 0) {
+      persist();
+      ui.tab = "radar";
+      render();
+      showToast(
+        `✅ 已从${esc(sourceLabel)}导入 <strong>${added}</strong> 条真实在售商品${updated ? `（更新 ${updated} 条）` : ""}！` +
+          (dealHits ? `<br/>🔥 命中 <strong>${dealHits}</strong> 条低于历史价捡漏！` : "") +
+          (blockedHits ? ` · 🛡️ 自动拦截 ${blockedHits} 条噪音` : ""),
+        dealHits ? "success" : "info"
+      );
+      if (firstDealEval) {
+        await Notifier.notifyDeal(firstDealEval, state.settings);
+      }
+    }
+    return added;
+  }
+
+  // ==================== 视图 1：真实在售比价与捡漏雷达 ====================
   function renderRadarView() {
     const allEval = getEvaluatedListings();
     const totalDeals = allEval.filter((e) => e.isDeal).length;
@@ -216,10 +279,13 @@
     const watchedCards = state.cards.filter((c) => c.watchEnabled).length;
     const rawCardCount = state.cards.filter((c) => c.isRaw || String(c.grade || "").includes("Raw")).length;
     const gradedCardCount = state.cards.length - rawCardCount;
+    const bookmarkletHref = Importer.buildBookmarkletCode();
 
     const filtered = allEval
       .filter((e) => {
-        if (e.card && !playerFilterMatches(e.card.playerId)) return false;
+        const pid = e.card ? e.card.playerId : e.listing.detectedPlayerId;
+        if (pid && !playerFilterMatches(pid)) return false;
+        if (!pid && ui.playerFilter !== "all") return false;
         if (e.card && !gradeFilterMatches(e.card)) return false;
         if (ui.platformFilter !== "all" && e.listing.platform !== ui.platformFilter) return false;
         if (ui.onlyDeals && !e.isDeal) return false;
@@ -232,9 +298,9 @@
         return true;
       })
       .sort((a, b) => {
-        // 排序：真捡漏优先 -> 折扣大优先 -> 噪音置底
         if (a.noise.isBlocked !== b.noise.isBlocked) return a.noise.isBlocked ? 1 : -1;
         if (a.isDeal !== b.isDeal) return a.isDeal ? -1 : 1;
+        if (Boolean(a.card) !== Boolean(b.card)) return a.card ? -1 : 1;
         return b.discountPct - a.discountPct;
       });
 
@@ -245,7 +311,8 @@
           .map((item) => {
             const l = item.listing;
             const c = item.card;
-            const player = c ? getPlayerById(c.playerId) : null;
+            const playerId = c ? c.playerId : l.detectedPlayerId;
+            const player = playerId ? getPlayerById(playerId) : null;
             const plat = Seed.PLATFORMS[l.platform] || { name: l.platform };
             const platClass = l.platform === "xianyu" ? "tag-xianyu" : l.platform === "cardhobby" ? "tag-cardhobby" : "tag-ebay";
 
@@ -256,6 +323,8 @@
               statusTag = `<span class="tag tag-steal">🔥 强力捡漏 (-${item.discountPct}%)</span>`;
             } else if (item.dealTier === "good") {
               statusTag = `<span class="tag tag-good">🎯 命中提醒 (≤历史价 ${item.discountPct >= 0 ? `-${item.discountPct}%` : ""})</span>`;
+            } else if (item.dealTier === "unmatched") {
+              statusTag = `<span class="tag tag-unmatched">🔍 待指定对比卡种</span>`;
             }
 
             const flagsHtml = item.noise.flags.length
@@ -269,24 +338,41 @@
                 </div>`
               : "";
 
-            const diffText =
-              item.diffCny <= 0
-                ? `<span class="discount-badge tag-steal">低于历史中位数 ¥${Math.abs(item.diffCny).toLocaleString("zh-CN")} (-${item.discountPct}%)</span>`
-                : `<span class="discount-badge tag-grade">高于历史中位数 +¥${item.diffCny.toLocaleString("zh-CN")} (+${Math.abs(item.discountPct)}%)</span>`;
+            const diffText = !c
+              ? `<span class="discount-badge tag-unmatched">在左侧下拉框指定具体卡种即可比价</span>`
+              : item.diffCny <= 0
+              ? `<span class="discount-badge tag-steal">低于历史中位数 ¥${Math.abs(item.diffCny).toLocaleString("zh-CN")} (-${item.discountPct}%)</span>`
+              : `<span class="discount-badge tag-grade">高于历史中位数 +¥${item.diffCny.toLocaleString("zh-CN")} (+${Math.abs(item.discountPct)}%)</span>`;
+
+            // 未精确命中时，提供该球员下的标准卡下拉选择以便 1 秒绑定比价
+            const bindCandidates = !c
+              ? state.cards.filter((x) => !playerId || x.playerId === playerId)
+              : [];
+            const bindSelectHtml = !c
+              ? `<div class="deal-match-line" style="margin-top:6px;">
+                  ${player ? `<span class="roster-dot" style="background:${player.color}"></span><strong>${esc(player.shortZh)}</strong>` : "<span>未精确匹配卡种</span>"}
+                  <select class="select" style="padding:3px 8px;font-size:12px;max-width:340px;" data-bind-card="${l.id}">
+                    <option value="">-- 选择要对比的历史标准卡（含裸卡/评级卡）--</option>
+                    ${bindCandidates
+                      .map((cand) => `<option value="${cand.id}">[${esc(getPlayerById(cand.playerId).shortZh)}] ${esc(cand.year)} ${esc(cand.setName)} · ${esc(cand.parallel)} (${esc(cand.grade)})</option>`)
+                      .join("")}
+                  </select>
+                </div>`
+              : "";
 
             return `
               <div class="deal-card tier-${item.dealTier}">
                 <div>
                   <div class="deal-meta">
+                    <span class="tag tag-real">✓ 真实在售</span>
                     <span class="tag ${platClass}">${esc(plat.name)}</span>
                     ${statusTag}
-                    ${c ? renderGradeBadge(c.grade) : ""}
+                    ${c ? renderGradeBadge(c.grade) : l.detectedGrade ? renderGradeBadge(l.detectedGrade) : ""}
                     ${c && c.isRookie ? `<span class="tag tag-rc">RC 新秀</span>` : ""}
-                    <span class="text-muted">卖家：${esc(l.sellerName || "个人卖家")} (${esc(l.sellerCredit || "未知")})</span>
-                    <span class="text-muted">· ${esc(l.listedAt || "刚刚")}</span>
+                    <span class="text-muted">· ${esc(l.listedAt || "刚刚采集")}</span>
                   </div>
                   <div class="deal-title">${esc(l.title)}</div>
-                  <div class="deal-sub">${esc(l.description || "")}</div>
+                  ${l.description ? `<div class="deal-sub">${esc(l.description)}</div>` : ""}
                   ${
                     c
                       ? `<div class="deal-match-line">
@@ -300,7 +386,7 @@
                               : ""
                           }
                         </div>`
-                      : ""
+                      : bindSelectHtml
                   }
                   ${flagsHtml}
                 </div>
@@ -310,40 +396,92 @@
                       ${Engine.formatCny(l.effectivePriceCny)}
                     </div>
                     <div class="price-ref">
-                      历史去极值中位数：<strong>${Engine.formatCny(item.median)}</strong>
+                      ${c ? `历史去极值中位数：<strong>${Engine.formatCny(item.median)}</strong>` : `原币种标价：${l.currency === "USD" ? `$${l.originalPrice} USD` : `¥${l.originalPrice}`}`}
                     </div>
                     ${item.noise.isBlocked ? `<span class="discount-badge tag-blocked">非真实成交价，已拦截</span>` : diffText}
                   </div>
                   <div class="deal-actions">
                     ${c ? `<button class="btn btn-sm" data-open-card="${c.id}">📈 历史走势</button>` : ""}
                     ${item.isDeal ? `<button class="btn btn-sm btn-green" data-push-deal="${l.id}">🔔 推送手机</button>` : ""}
-                    ${l.url ? `<a class="btn btn-sm btn-primary" href="${esc(l.url)}" target="_blank" rel="noopener">直达查看 ↗</a>` : ""}
-                    <button class="btn btn-sm" data-ignore-listing="${l.id}" title="忽略此条">✕</button>
+                    ${l.url ? `<a class="btn btn-sm btn-primary" href="${esc(l.url)}" target="_blank" rel="noopener">直达购买 ↗</a>` : ""}
+                    <button class="btn btn-sm" data-ignore-listing="${l.id}" title="移除此条">✕</button>
                   </div>
                 </div>
               </div>
             `;
           })
           .join("")
-      : `<div class="empty-state">当前筛选条件下暂无上架线索。点击上方「模拟扫描新上架」或「录入闲鱼线索」测试捡漏提醒！</div>`;
+      : `<div class="empty-state">
+          <div style="font-size:16px;font-weight:700;color:var(--text);margin-bottom:8px;">当前列表仅展示 100% 真实在售商品（已清零所有虚拟演示数据）</div>
+          <div style="font-size:13px;max-width:620px;margin:0 auto 14px;">
+            请先将上方的 <strong>「🏀 闲鱼/eBay 一键比价」</strong> 按钮拖到浏览器书签栏 → 点击任一球星去已登录的闲鱼搜索页 → 点一下书签栏里的该按钮，当前页所有<strong>真实在售商品链接</strong>就会 1 秒导入这里并自动比对历史成交价！
+          </div>
+          <div class="topbar-actions" style="justify-content:center;">
+            <button class="btn btn-primary" id="btnEmptyBatchImport">📥 批量粘贴真实商品链接</button>
+            <button class="btn" id="btnEmptySingleAdd">＋ 录入单条真实链接</button>
+          </div>
+        </div>`;
 
     return `
       <div class="topbar">
         <div>
-          <div class="page-title">🎯 闲鱼与多平台捡漏雷达</div>
-          <div class="page-desc">实时比对全平台历史成交中位数，低于阈值自动高亮并支持手机强提醒，同时自动拦截引流价与复刻卡</div>
+          <div class="page-title">🎯 真实在售比价与捡漏雷达</div>
+          <div class="page-desc">拒绝假链接：列表 100% 为真实在售商品直达链接，自动比对 300+ 款裸卡/评级卡历史成交中位数并过滤引流复刻</div>
         </div>
         <div class="topbar-actions">
-          <button class="btn btn-green" id="btnSimulateScan">📡 扫描新上架（触发演示）</button>
-          <button class="btn btn-primary" id="btnAddListing">＋ 手动录入上架线索</button>
+          <button class="btn btn-green" id="btnBatchImport">📥 批量粘贴导入</button>
+          <button class="btn btn-primary" id="btnAddListing">＋ 录入真实链接</button>
+          ${allEval.length ? `<button class="btn btn-danger" id="btnClearListings">🗑️ 清空列表</button>` : ""}
+        </div>
+      </div>
+
+      <!-- 一键采入闲鱼/eBay真实在售商品工作区 -->
+      <div class="bookmarklet-panel">
+        <div class="bookmarklet-head">
+          <div>
+            <div style="font-size:15px;font-weight:700;">⚡ 闲鱼 / eBay 真实商品「一键比价」书签工具</div>
+            <div class="text-muted" style="font-size:12px;">合规免封号：直接提取你浏览器已登录闲鱼/eBay页面上的真实在售商品与详情页链接，1 秒全量比价</div>
+          </div>
+          <div class="topbar-actions">
+            <a class="bookmarklet-drag" id="bookmarkletDragBtn" href="${esc(bookmarkletHref)}" title="按住鼠标左键拖到浏览器顶部书签栏！">🏀 闲鱼/eBay 一键比价</a>
+            <button class="btn btn-sm" id="btnCopyBookmarklet">📋 复制书签代码</button>
+          </div>
+        </div>
+
+        <div class="step-strip">
+          <div class="step-box">
+            <strong>第 1 步 · 安装书签（仅需 1 次）</strong>
+            按住右侧橙色按钮拖到浏览器顶部书签栏（若隐藏请按 <code>Ctrl+Shift+B</code> 显示书签栏）。
+          </div>
+          <div class="step-box">
+            <strong>第 2 步 · 登录并打开闲鱼/eBay</strong>
+            点击下方任一球星打开搜索页（<strong>请先登录闲鱼账号</strong>，否则未登录状态搜索结果为空）。
+          </div>
+          <div class="step-box">
+            <strong>第 3 步 · 点击书签一键比价</strong>
+            在商品列表页点书签栏的<strong>「🏀 闲鱼/eBay 一键比价」</strong>，自动带回所有真实商品链接并标出低价漏！
+          </div>
+        </div>
+
+        <div class="quick-hunt-row">
+          <span style="font-size:12px;color:var(--text-muted);font-weight:600;">去闲鱼搜真货：</span>
+          ${state.players
+            .map(
+              (p) =>
+                `<a class="hunt-link" href="https://www.goofish.com/search?q=${encodeURIComponent(p.shortZh + " 球星卡")}" target="_blank" rel="noopener"><span class="roster-dot" style="background:${p.color}"></span>${esc(p.shortZh)} ↗</a>`
+            )
+            .join("")}
+          <span style="color:var(--border-strong);margin:0 2px;">|</span>
+          <a class="hunt-link" href="https://www.ebay.com/sch/i.html?_nkw=Tim+Duncan+Rookie+Card&_sop=10&LH_BIN=1" target="_blank" rel="noopener">eBay 邓肯最新 ↗</a>
+          <a class="hunt-link" href="https://www.ebay.com/sch/i.html?_nkw=Kawhi+Leonard+Prizm+209&_sop=10&LH_BIN=1" target="_blank" rel="noopener">eBay 小卡最新 ↗</a>
         </div>
       </div>
 
       <div class="kpi-grid">
         <div class="kpi-card">
-          <div class="kpi-label"><span>命中捡漏提醒</span><span>🎯</span></div>
+          <div class="kpi-label"><span>真实在售命中捡漏</span><span>🎯</span></div>
           <div class="kpi-value text-green">${totalDeals}</div>
-          <div class="kpi-sub">其中低于均价 15%+ 强力捡漏 ${totalSteals} 条</div>
+          <div class="kpi-sub">当前已采入真实商品 ${allEval.length} 条（强力捡漏 ${totalSteals} 条）</div>
         </div>
         <div class="kpi-card">
           <div class="kpi-label"><span>已自动拦截噪音</span><span>🛡️</span></div>
@@ -351,7 +489,7 @@
           <div class="kpi-sub">引流占位价 / DIY 复刻 / 异常低价</div>
         </div>
         <div class="kpi-card">
-          <div class="kpi-label"><span>监控中全系列卡种</span><span>🃏</span></div>
+          <div class="kpi-label"><span>基准比价卡库</span><span>🃏</span></div>
           <div class="kpi-value text-accent">${watchedCards}</div>
           <div class="kpi-sub">含裸卡 ${rawCardCount} 款 + 评级卡 ${gradedCardCount} 款</div>
         </div>
@@ -374,7 +512,7 @@
               <option value="cardhobby" ${ui.platformFilter === "cardhobby" ? "selected" : ""}>卡淘 CardHobby</option>
               <option value="ebay" ${ui.platformFilter === "ebay" ? "selected" : ""}>eBay</option>
             </select>
-            <input class="input" id="inpRadarSearch" placeholder="搜索卡名/年份/关键词..." value="${esc(ui.searchQuery)}" />
+            <input class="input" id="inpRadarSearch" placeholder="搜索标题/年份/关键词..." value="${esc(ui.searchQuery)}" />
           </div>
           <div class="control-group">
             <span>提醒门槛：<strong>≤ ${pctThreshold}% 历史价</strong></span>
@@ -668,9 +806,15 @@
             <label>商品正文描述（可选，用于识别引流价/瑕疵/DIY）</label>
             <textarea class="textarea" id="inpParseDesc" placeholder="粘贴闲鱼正文描述...">${esc(ui.parserInput.desc)}</textarea>
           </div>
-          <div class="field">
-            <label>卖家标价（人民币 ¥）</label>
-            <input class="input" type="number" id="inpParsePrice" placeholder="例如：9800" value="${esc(ui.parserInput.price)}" />
+          <div class="form-grid">
+            <div class="field">
+              <label>卖家标价（人民币 ¥）</label>
+              <input class="input" type="number" id="inpParsePrice" placeholder="例如：9800" value="${esc(ui.parserInput.price)}" />
+            </div>
+            <div class="field">
+              <label>真实商品详情页链接（如需加入雷达请粘贴）</label>
+              <input class="input" id="inpParseUrl" placeholder="https://www.goofish.com/item?id=..." value="${esc(ui.parserInput.url || "")}" />
+            </div>
           </div>
           <button class="btn btn-primary" style="width:100%;margin-top:6px;" id="btnRunParser">⚡ 立即解析并比对历史成交价</button>
         </div>
@@ -938,7 +1082,7 @@ git pull origin main
         <div>
           <div style="font-size:18px;font-weight:700;">
             ${esc(p.nameZh)} · ${esc(card.year)} ${esc(card.setName)}
-            <span class="tag tag-grade">${esc(card.grade)}</span>
+            ${renderGradeBadge(card.grade)}
           </div>
           <div class="text-muted" style="font-size:12.5px;margin-top:3px;">
             ${esc(card.brand)} · ${esc(card.parallel)} ${esc(card.serial)} · 去极值中位数 <strong class="text-accent">${Engine.formatCny(stats.trimmedMedian)}</strong>
@@ -951,8 +1095,9 @@ git pull origin main
       <div id="modalGradeBars" style="margin-bottom:16px;"></div>
       <div class="topbar-actions">
         <button class="btn btn-primary btn-sm" id="btnModalAddSale">＋ 为此卡录入新成交价</button>
-        <a class="btn btn-sm" href="https://www.goofish.com/search?q=${encodeURIComponent(card.searchKeywords[0] || card.setName)}" target="_blank" rel="noopener">去闲鱼搜此卡 ↗</a>
-        <a class="btn btn-sm" href="https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(card.searchKeywords[1] || card.setName)}&LH_Sold=1" target="_blank" rel="noopener">去 eBay 查已成交 ↗</a>
+        <a class="btn btn-sm" href="https://www.goofish.com/search?q=${encodeURIComponent(p.shortZh + " " + card.brand.split(" ")[0])}" target="_blank" rel="noopener">去闲鱼搜真货 ↗</a>
+        <a class="btn btn-sm" href="https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(card.searchKeywords[1] || card.setName)}&_sop=10&LH_BIN=1" target="_blank" rel="noopener">去 eBay 看实时在售 ↗</a>
+        <a class="btn btn-sm" href="https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(card.searchKeywords[1] || card.setName)}&LH_Sold=1&LH_Complete=1" target="_blank" rel="noopener">去 eBay 查已成交 ↗</a>
       </div>
     `);
 
@@ -1181,11 +1326,11 @@ git pull origin main
           <input class="input" type="number" id="mLstPrice" placeholder="例如：2600" />
         </div>
         <div class="field">
-          <label>商品链接（可选）</label>
-          <input class="input" id="mLstUrl" placeholder="https://..." />
+          <label>真实商品详情页链接（必填，https://...）</label>
+          <input class="input" id="mLstUrl" placeholder="https://www.goofish.com/item?id=..." />
         </div>
       </div>
-      <button class="btn btn-primary" style="width:100%;margin-top:6px;" id="btnSubmitListing">加入雷达并检查是否触发捡漏提醒</button>
+      <button class="btn btn-primary" style="width:100%;margin-top:6px;" id="btnSubmitListing">加入真实雷达并比价</button>
     `);
 
     document.getElementById("btnCloseModal").onclick = closeModal;
@@ -1200,8 +1345,12 @@ git pull origin main
         showToast("请填写标题和有效标价", "danger");
         return;
       }
+      if (!/^https?:\/\//i.test(url)) {
+        showToast("请填写有效的真实商品直达链接（以 https:// 开头）", "danger");
+        return;
+      }
       const newListing = {
-        id: "lst-" + Date.now(),
+        id: "lst-real-" + Date.now(),
         platform,
         cardId,
         title,
@@ -1210,9 +1359,10 @@ git pull origin main
         currency: "CNY",
         originalPrice: priceCny,
         sellerName: "手动录入",
-        sellerCredit: "待核实",
+        sellerCredit: "真实在售",
         listedAt: new Date().toISOString().slice(0, 16).replace("T", " "),
         url,
+        isVerifiedReal: true,
         status: "new"
       };
       state.listings.unshift(newListing);
@@ -1226,9 +1376,46 @@ git pull origin main
       } else if (ev.noise.isBlocked) {
         showToast(`🛡️ 已入库但被防误报引擎拦截：${ev.noise.flags.map((f) => f.label).join("、")}`, "danger");
       } else {
-        showToast("已加入监控列表（当前标价高于设定阈值）");
+        showToast("已加入真实监控列表（当前标价高于设定阈值）");
       }
       render();
+    };
+  }
+
+  function openBatchImportModal() {
+    openModal(`
+      <div class="modal-header">
+        <div>
+          <div style="font-size:17px;font-weight:700;">📥 批量粘贴导入真实在售商品</div>
+          <div class="text-muted" style="font-size:12px;margin-top:2px;">支持直接粘贴「一键比价书签」复制的 JSON，或按行粘贴：<code>真实链接 价格 标题</code></div>
+        </div>
+        <button class="btn btn-sm" id="btnCloseModal">✕</button>
+      </div>
+      <div class="field">
+        <label>粘贴真实商品数据</label>
+        <textarea class="textarea" id="mBatchText" style="min-height:170px;" placeholder='格式1：直接粘贴书签复制的 JSON&#10;格式2（每行一条真实商品）：&#10;https://www.goofish.com/item?id=123456789 ¥450 97-98 Topps Chrome 115 邓肯 RC 裸卡'></textarea>
+      </div>
+      <button class="btn btn-primary" style="width:100%;" id="btnRunBatchImport">⚡ 一键解析并对比历史成交价</button>
+    `);
+
+    document.getElementById("btnCloseModal").onclick = closeModal;
+    document.getElementById("btnRunBatchImport").onclick = async () => {
+      const raw = document.getElementById("mBatchText").value.trim();
+      if (!raw) {
+        showToast("请先粘贴商品数据", "danger");
+        return;
+      }
+      try {
+        const items = Importer.parsePastedBatch(raw);
+        if (!items.length) {
+          showToast("未识别到含真实 https 链接与标价的商品，请检查格式", "danger");
+          return;
+        }
+        closeModal();
+        await ingestRealItems(items, "批量粘贴");
+      } catch (err) {
+        showToast("解析失败：" + err.message, "danger");
+      }
     };
   }
 
@@ -1247,30 +1434,57 @@ git pull origin main
 
     if (ui.tab === "radar") {
       document.getElementById("btnAddListing").onclick = openAddListingModal;
-      document.getElementById("btnSimulateScan").onclick = async () => {
-        const pool = Seed.SIMULATED_INCOMING;
-        const sample = pool[ui.simCursor % pool.length];
-        ui.simCursor += 1;
-        const item = {
-          id: "lst-sim-" + Date.now(),
-          ...sample,
-          currency: "CNY",
-          originalPrice: sample.priceCny,
-          listedAt: "刚刚扫描发现",
-          url: `https://www.goofish.com/search?q=${encodeURIComponent(sample.title.slice(0, 26))}`,
-          status: "new"
+      document.getElementById("btnBatchImport").onclick = openBatchImportModal;
+
+      const emptyBatch = document.getElementById("btnEmptyBatchImport");
+      if (emptyBatch) emptyBatch.onclick = openBatchImportModal;
+      const emptySingle = document.getElementById("btnEmptySingleAdd");
+      if (emptySingle) emptySingle.onclick = openAddListingModal;
+
+      const clearBtn = document.getElementById("btnClearListings");
+      if (clearBtn) {
+        clearBtn.onclick = () => {
+          if (confirm("确定清空当前雷达列表里的所有商品，准备采集新一轮真实在售商品吗？")) {
+            state.listings = [];
+            persist();
+            showToast("已清空雷达列表");
+            render();
+          }
         };
-        state.listings.unshift(item);
-        persist();
-        const ev = Engine.evaluateListing(item, state.cards, state.sales, state.settings, state.noiseRules);
-        if (ev.isDeal) {
-          showToast(`🔥 发现新捡漏！${ev.card.year} ${ev.card.setName} 标价 ¥${ev.listing.effectivePriceCny}（-${ev.discountPct}%）`, "success");
-          await Notifier.notifyDeal(ev, state.settings);
-        } else if (ev.noise.isBlocked) {
-          showToast(`🛡️ 扫描到异常上架并自动拦截：${ev.noise.flags[0].label}`, "danger");
-        }
-        render();
-      };
+      }
+
+      const bmBtn = document.getElementById("bookmarkletDragBtn");
+      if (bmBtn) {
+        bmBtn.addEventListener("click", (e) => {
+          e.preventDefault();
+          showToast("💡 请<strong>按住鼠标左键</strong>将此橙色按钮直接<strong>拖到浏览器顶部书签栏</strong>！或者点右侧「复制书签代码」手动新建书签。", "info");
+        });
+      }
+
+      const copyBm = document.getElementById("btnCopyBookmarklet");
+      if (copyBm) {
+        copyBm.onclick = async () => {
+          const code = Importer.buildBookmarkletCode();
+          try {
+            await navigator.clipboard.writeText(code);
+            showToast("✅ 已复制书签代码！在浏览器书签栏右键「添加网页」，名称填【闲鱼一键比价】，网址粘贴此代码即可。", "success");
+          } catch (_) {
+            prompt("请复制以下书签代码并保存为浏览器书签网址：", code);
+          }
+        };
+      }
+
+      main.querySelectorAll("[data-bind-card]").forEach((sel) => {
+        sel.onchange = () => {
+          const item = state.listings.find((x) => x.id === sel.dataset.bindCard);
+          if (item && sel.value) {
+            item.cardId = sel.value;
+            persist();
+            showToast("已绑定标准卡并自动完成历史价对比！", "success");
+            render();
+          }
+        };
+      });
 
       document.getElementById("selPlatformFilter").onchange = (e) => {
         ui.platformFilter = e.target.value;
@@ -1385,7 +1599,8 @@ git pull origin main
         const title = document.getElementById("inpParseTitle").value.trim();
         const desc = document.getElementById("inpParseDesc").value.trim();
         const price = document.getElementById("inpParsePrice").value.trim();
-        ui.parserInput = { title, desc, price };
+        const url = (document.getElementById("inpParseUrl") ? document.getElementById("inpParseUrl").value : "").trim();
+        ui.parserInput = { title, desc, price, url };
         if (!title) {
           showToast("请先输入或粘贴闲鱼商品标题", "danger");
           return;
@@ -1397,9 +1612,14 @@ git pull origin main
       const saveBtn = document.getElementById("btnSaveParsedToRadar");
       if (saveBtn && ui.parserResult && ui.parserResult.bestMatch.card) {
         saveBtn.onclick = () => {
+          const urlVal = (document.getElementById("inpParseUrl") ? document.getElementById("inpParseUrl").value : ui.parserInput.url || "").trim();
+          if (!/^https?:\/\//i.test(urlVal)) {
+            showToast("请先在左侧粘贴该商品的真实详情页链接（https://...）再加入真实雷达！", "danger");
+            return;
+          }
           state.listings.unshift({
-            id: "lst-parsed-" + Date.now(),
-            platform: "xianyu",
+            id: "lst-real-" + Date.now(),
+            platform: urlVal.includes("ebay.") ? "ebay" : urlVal.includes("cardhobby") ? "cardhobby" : "xianyu",
             cardId: ui.parserResult.bestMatch.card.id,
             title: ui.parserInput.title,
             description: ui.parserInput.desc,
@@ -1407,14 +1627,15 @@ git pull origin main
             currency: "CNY",
             originalPrice: Number(ui.parserInput.price) || 0,
             sellerName: "文案解析录入",
-            sellerCredit: "待核实",
-            listedAt: "刚刚",
-            url: `https://www.goofish.com/search?q=${encodeURIComponent(ui.parserInput.title.slice(0, 24))}`,
+            sellerCredit: "真实在售",
+            listedAt: new Date().toISOString().slice(0, 16).replace("T", " "),
+            url: urlVal,
+            isVerifiedReal: true,
             status: "new"
           });
           persist();
           ui.tab = "radar";
-          showToast("已成功添加到捡漏雷达！", "success");
+          showToast("已带真实链接添加到雷达！", "success");
           render();
         };
       }
@@ -1574,6 +1795,13 @@ git pull origin main
     }
   }
 
+  async function handleIncomingHash() {
+    const imported = Importer.consumeHashImport();
+    if (imported && imported.length) {
+      await ingestRealItems(imported, "闲鱼/eBay一键比价书签");
+    }
+  }
+
   function init() {
     document.querySelectorAll("#navMenu .nav-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -1593,7 +1821,21 @@ git pull origin main
       if (e.target.id === "modalBackdrop") closeModal();
     });
 
+    window.addEventListener("hashchange", () => {
+      handleIncomingHash();
+    });
+
     render();
+
+    // 1) 自动接收书签一键采入的真实商品
+    handleIncomingHash();
+
+    // 2) 自动拉取云端 eBay 官方 API 同步的真实在售商品（如已配置 Secrets）
+    Importer.fetchCloudLiveListings().then((cloudItems) => {
+      if (cloudItems && cloudItems.length) {
+        ingestRealItems(cloudItems, "eBay 云端实时巡检");
+      }
+    });
   }
 
   document.addEventListener("DOMContentLoaded", init);

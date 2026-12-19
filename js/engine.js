@@ -197,28 +197,32 @@
   }
 
   /**
-   * 评估单条上架线索是否命中“捡漏提醒”
+   * 评估单条真实在售线索是否命中“捡漏提醒”
    */
   function evaluateListing(listing, cards, sales, settings, noiseRules) {
-    const card = cards.find((c) => c.id === listing.cardId) || null;
+    const card = listing.cardId ? cards.find((c) => c.id === listing.cardId) || null : null;
+    const priceCny = listing.currency === "USD"
+      ? Math.round(Number(listing.originalPrice) * (Number(settings.fxRate) || 7.25) + (settings.includeLandedCost ? Number(settings.intlShippingCny || 0) : 0))
+      : Math.round(Number(listing.priceCny) || 0);
+
     if (!card) {
+      const noise = analyzeNoise({ ...listing, priceCny }, null, 0, noiseRules);
       return {
-        listing,
+        listing: { ...listing, effectivePriceCny: priceCny },
         card: null,
         stats: null,
-        noise: analyzeNoise(listing, null, 0, noiseRules),
+        noise,
+        median: 0,
+        thresholdPrice: 0,
         diffCny: 0,
         discountPct: 0,
         isDeal: false,
-        dealTier: "unknown"
+        dealTier: noise.isBlocked ? "blocked" : "unmatched"
       };
     }
 
     const stats = computeCardStats(card, sales, settings);
     const median = stats.trimmedMedian || card.targetPriceCny || 0;
-    const priceCny = listing.currency === "USD"
-      ? Math.round(Number(listing.originalPrice) * (Number(settings.fxRate) || 7.25) + (settings.includeLandedCost ? Number(settings.intlShippingCny || 0) : 0))
-      : Math.round(Number(listing.priceCny) || 0);
 
     const noise = analyzeNoise({ ...listing, priceCny }, card, median, noiseRules);
     const diffCny = priceCny - median;
@@ -369,6 +373,102 @@
     };
   }
 
+  /**
+   * 面向真实闲鱼/eBay批量导入的高精度自动匹配（防跨评级/普通普卡误匹配成高价RC）
+   */
+  function matchRealListingStrictly(title, description, cards, players) {
+    const rawText = `${title || ""} ${description || ""}`;
+    const text = rawText.toLowerCase();
+    const seed = global.CardRadarSeed;
+
+    let matchedPlayer = null;
+    for (const p of players) {
+      if (p.aliases.some((alias) => text.includes(alias.toLowerCase()))) {
+        matchedPlayer = p;
+        break;
+      }
+    }
+    if (!matchedPlayer) {
+      return { playerId: "", cardId: "", score: 0, detectedGrade: extractGradeFromText(rawText) };
+    }
+
+    let detectedYear = "";
+    const fullYearMatch = text.match(/(19[89]\d|20[0-2]\d)(?:-\d{2})?/);
+    if (fullYearMatch) {
+      detectedYear = fullYearMatch[1];
+    } else {
+      const shortYearMatch = text.match(/\b(84|86|87|88|90|92|93|95|96|97|98|99|01|02|03|06|07|08|09|12|13|14|15|16|17|18|19|20|21)[-\s]?(85|87|88|89|91|93|94|96|97|98|99|00|02|03|04|07|08|09|10|13|14|15|16|17|18|19|20|21|22)?\b/);
+      if (shortYearMatch) {
+        const yy = Number(shortYearMatch[1]);
+        detectedYear = yy >= 80 ? `19${shortYearMatch[1]}` : `20${shortYearMatch[1]}`;
+      }
+    }
+
+    let detectedSeries = "";
+    for (const [seriesName, aliases] of Object.entries(seed.SERIES_ALIASES)) {
+      if (aliases.some((a) => text.includes(a))) {
+        detectedSeries = seriesName;
+        break;
+      }
+    }
+
+    let detectedParallel = "";
+    for (const [parName, aliases] of Object.entries(seed.PARALLEL_ALIASES)) {
+      if (aliases.some((a) => text.includes(a))) {
+        detectedParallel = parName;
+        break;
+      }
+    }
+
+    const detectedGrade = extractGradeFromText(rawText);
+    const hasExplicitGrader = /\b(psa|bgs|sgc|cgc)\b/i.test(rawText);
+
+    // 仅在同球员 + 严格品相一致（未标评级公司时只匹配 Raw 裸卡）中打分
+    const candidates = cards
+      .filter((c) => {
+        if (c.playerId !== matchedPlayer.id) return false;
+        if (detectedGrade) return c.grade.toLowerCase() === detectedGrade.toLowerCase();
+        if (!hasExplicitGrader) return Boolean(c.isRaw);
+        return true;
+      })
+      .map((c) => {
+        let score = 45; // 球员命中
+        let featureHits = 0;
+        if (detectedYear && c.year.startsWith(detectedYear)) {
+          score += 22;
+          featureHits += 1;
+        }
+        if (detectedSeries && (`${c.brand} ${c.setName}`).toLowerCase().includes(detectedSeries)) {
+          score += 22;
+          featureHits += 1;
+        }
+        const numMatch = c.setName.match(/#(\d+)/);
+        if (numMatch && new RegExp(`(?:#|号|\\b)${numMatch[1]}\\b`).test(text)) {
+          score += 18;
+          featureHits += 1;
+        }
+        if (detectedParallel && c.parallel.toLowerCase() === detectedParallel.toLowerCase()) {
+          score += 14;
+          featureHits += 1;
+        } else if (!detectedParallel && c.parallel === "Base") {
+          score += 4;
+        }
+        if (c.isRookie && /\brc\b|新秀|rookie/.test(text)) {
+          score += 8;
+        }
+        return { card: c, score, featureHits };
+      })
+      .filter((x) => x.featureHits >= 2 || x.score >= 82)
+      .sort((a, b) => b.score - a.score);
+
+    return {
+      playerId: matchedPlayer.id,
+      cardId: candidates.length ? candidates[0].card.id : "",
+      score: candidates.length ? candidates[0].score : 45,
+      detectedGrade: detectedGrade || (hasExplicitGrader ? "" : "Raw 裸卡")
+    };
+  }
+
   function formatCny(num) {
     const n = Number(num) || 0;
     return "¥" + n.toLocaleString("zh-CN");
@@ -379,6 +479,7 @@
     analyzeNoise,
     evaluateListing,
     parseListingText,
+    matchRealListingStrictly,
     extractGradeFromText,
     getSaleCnyPrice,
     formatCny

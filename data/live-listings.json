@@ -1,0 +1,6 @@
+{
+  "updatedAt": "",
+  "source": "ebay-browse-api",
+  "note": "当在 GitHub Secrets 配置 EBAY_CLIENT_ID 与 EBAY_CLIENT_SECRET 后，云端 Actions 会自动把真实在售 eBay 商品写入此文件并在网页展示。",
+  "items": []
+}

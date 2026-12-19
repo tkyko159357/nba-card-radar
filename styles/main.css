@@ -921,6 +921,108 @@ body.theme-light .code-block {
   border-radius: var(--radius);
 }
 
+.bookmarklet-panel {
+  background: linear-gradient(135deg, rgba(249, 115, 22, 0.1), rgba(59, 130, 246, 0.08));
+  border: 1px solid rgba(249, 115, 22, 0.32);
+  border-radius: var(--radius);
+  padding: 16px 18px;
+  margin-bottom: 16px;
+}
+
+.bookmarklet-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.bookmarklet-drag {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #f97316, #ea580c);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: grab;
+  box-shadow: 0 6px 18px rgba(249, 115, 22, 0.35);
+  border: 1px dashed rgba(255, 255, 255, 0.55);
+  user-select: none;
+}
+
+.bookmarklet-drag:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 22px rgba(249, 115, 22, 0.45);
+}
+
+.step-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 10px 0 12px;
+  font-size: 12.5px;
+}
+
+.step-box {
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 9px 11px;
+  color: var(--text-muted);
+}
+
+.step-box strong {
+  color: var(--text);
+  display: block;
+  margin-bottom: 2px;
+}
+
+.quick-hunt-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  align-items: center;
+}
+
+.hunt-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+  transition: 0.15s;
+}
+
+.hunt-link:hover {
+  border-color: #facc15;
+  color: #facc15;
+}
+
+.tag-real {
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+  border: 1px solid rgba(52, 211, 153, 0.3);
+}
+
+.tag-unmatched {
+  background: rgba(59, 130, 246, 0.16);
+  color: #93c5fd;
+}
+
+@media (max-width: 900px) {
+  .step-strip {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 1024px) {
   .app-shell {
     grid-template-columns: 1fr;

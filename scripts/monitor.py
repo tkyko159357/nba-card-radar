@@ -168,6 +168,8 @@ def main():
 
     token = get_ebay_access_token(client_id, client_secret)
     hits = 0
+    collected_real_items = []
+    from datetime import datetime, timezone
 
     for item in watchlist:
         median = float(item["medianCny"])
@@ -192,6 +194,18 @@ def main():
                 print(f"  [拦截] {title} | ¥{price_cny} | {reason}")
                 continue
 
+            if url and price_cny > 0:
+                collected_real_items.append({
+                    "p": "ebay",
+                    "cardId": item["id"],
+                    "t": title,
+                    "v": val,
+                    "c": curr,
+                    "u": url,
+                    "s": (lst.get("seller") or {}).get("username", "eBay Seller"),
+                    "listedAt": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+                })
+
             if 0 < price_cny <= threshold:
                 discount = round((median - price_cny) / median * 100, 1)
                 msg = f"标价 ¥{price_cny}（历史中位数 ¥{int(median)}，低于行情 {discount}%）\n标题：{title}"
@@ -199,7 +213,15 @@ def main():
                 send_notifications(f"捡漏命中：{item['name']}", msg, url)
                 hits += 1
 
-    print(f"本次巡检完成，共命中 {hits} 条捡漏线索。")
+    # 将本次拉取到的真实在售 eBay 商品写入 data/live-listings.json 供网页直接展示
+    live_path = ROOT_DIR / "data" / "live-listings.json"
+    live_payload = {
+        "updatedAt": datetime.now(timezone.utc).isoformat(),
+        "source": "ebay-browse-api",
+        "items": collected_real_items[:120]
+    }
+    live_path.write_text(json.dumps(live_payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"本次巡检完成，共写入 {len(collected_real_items[:120])} 条真实在售 eBay 商品，命中 {hits} 条捡漏线索。")
 
 
 if __name__ == "__main__":
