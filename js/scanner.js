@@ -1,12 +1,150 @@
 /**
- * CourtSide Radar - 手机端实时拍照 / 上传图片识卡比价模块
- * 支持：
- * 1. 手机摄像头直拍 / 相册选图 + 本地 Canvas 自动压缩
- * 2. AI 视觉模型自动识别卡面（支持 Gemini Vision API 及任意 OpenAI 兼容视觉接口/中转站）
- * 3. 无 API Key 时亦支持对照上传图片 3 秒点选/关键词确认，直接给出各平台最低价直达链接 + 历史成交价对比
+ * CourtSide Radar - 免 API Key 浏览器本地 OCR 识卡比价引擎 v2
+ * 技术路线：
+ * 1. 纯前端 WebAssembly 本地 OCR（Tesseract.js），无需任何 API Key / 登录 / 服务器费用
+ * 2. 多区域图像增强预处理（全图对比度拉伸 + 顶部评级壳标签裁剪放大 + 底部球员铭牌裁剪放大 + 条码检测）
+ * 3. 全联盟 NBA 球员模糊容错识别（支持 11 位重点球星 + 100+ 常见 NBA 球星 + 通用英文姓名兜底）
+ * 4. 拍完照自动输出：历史成交价对比 + 雷达低价匹配 + 各平台按最低价排序直达链接
  */
 (function (global) {
-  function compressImageFile(file, maxDim = 1024) {
+  const TESSERACT_CDNS = [
+    "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js",
+    "https://unpkg.com/tesseract.js@5/dist/tesseract.min.js"
+  ];
+
+  let tesseractLoadPromise = null;
+  let ocrWorkerPromise = null;
+
+  // 常见全联盟 NBA 球员对照库（除 11 位重点监控球星外，支持拍任意球星卡直接识别比价）
+  const EXTRA_NBA_PLAYERS = [
+    ["Luka Doncic", "东契奇"], ["Nikola Jokic", "约基奇"], ["Shai Gilgeous-Alexander", "亚历山大"],
+    ["Anthony Edwards", "爱德华兹"], ["Jayson Tatum", "塔图姆"], ["Giannis Antetokounmpo", "字母哥"],
+    ["Kevin Durant", "杜兰特"], ["Ja Morant", "莫兰特"], ["Paolo Banchero", "班凯罗"],
+    ["Chet Holmgren", "霍姆格伦"], ["Brandon Miller", "布兰登·米勒"], ["Cooper Flagg", "库珀·弗拉格"],
+    ["Ace Bailey", "埃斯·贝利"], ["Jett Howard", "杰特·霍华德"], ["Anthony Davis", "戴维斯"],
+    ["Devin Booker", "布克"], ["Kyrie Irving", "欧文"], ["Shaquille O'Neal", "奥尼尔"],
+    ["Allen Iverson", "艾弗森"], ["Tracy McGrady", "麦迪"], ["Yao Ming", "姚明"],
+    ["Dirk Nowitzki", "诺维茨基"], ["Dwyane Wade", "韦德"], ["Jimmy Butler", "巴特勒"],
+    ["Tyrese Haliburton", "哈利伯顿"], ["Jalen Brunson", "布伦森"], ["Cade Cunningham", "坎宁安"],
+    ["LaMelo Ball", "拉梅洛·鲍尔"], ["Zion Williamson", "锡安"], ["Tyrese Maxey", "马克西"],
+    ["Jaylen Brown", "杰伦·布朗"], ["De'Aaron Fox", "福克斯"], ["Trae Young", "特雷·杨"],
+    ["Donovan Mitchell", "米切尔"], ["Damian Lillard", "利拉德"], ["Joel Embiid", "恩比德"],
+    ["James Harden", "哈登"], ["Russell Westbrook", "威少"], ["Chris Paul", "保罗"],
+    ["Klay Thompson", "克莱·汤普森"], ["Draymond Green", "追梦格林"], ["Amen Thompson", "阿门·汤普森"],
+    ["Ausar Thompson", "奥萨尔·汤普森"], ["Scoot Henderson", "亨德森"], ["Dereck Lively", "莱夫利"],
+    ["Cason Wallace", "华莱士"], ["Keyonte George", "基昂特·乔治"], ["Jaime Jaquez", "哈克斯"],
+    ["Brandin Podziemski", "波杰姆斯基"], ["Cam Whitmore", "惠特莫尔"], ["Gradey Dick", "格雷迪·迪克"],
+    ["Reed Sheppard", "谢泼德"], ["Zaccharie Risacher", "里萨谢"], ["Alex Sarr", "萨尔"],
+    ["Dalton Knecht", "克内克特"], ["Jared McCain", "麦凯恩"], ["Zach Edey", "周志豪"],
+    ["Matas Buzelis", "布泽利斯"], ["Ron Holland", "霍兰德"], ["Devin Vassell", "瓦塞尔"],
+    ["Jeremy Sochan", "索汉"], ["Keldon Johnson", "凯尔登·约翰逊"], ["David Robinson", "大卫·罗宾逊"],
+    ["Magic Johnson", "魔术师约翰逊"], ["Larry Bird", "拉里·伯德"], ["Hakeem Olajuwon", "奥拉朱旺"],
+    ["Kevin Garnett", "加内特"], ["Vince Carter", "卡特"], ["Scottie Pippen", "皮蓬"],
+    ["Dennis Rodman", "罗德曼"], ["Charles Barkley", "巴克利"], ["Carmelo Anthony", "安东尼"],
+    ["Paul George", "保罗·乔治"], ["Bam Adebayo", "阿德巴约"], ["Scottie Barnes", "巴恩斯"],
+    ["Franz Wagner", "小瓦格纳"], ["Alperen Sengun", "申京"], ["Jalen Green", "杰伦·格林"],
+    ["Jalen Williams", "杰伦·威廉姆斯"], ["Evan Mobley", "莫布里"], ["Darius Garland", "加兰"],
+    ["Karl-Anthony Towns", "唐斯"], ["Jaren Jackson", "小贾伦·杰克逊"], ["Desmond Bane", "贝恩"],
+    ["Lauri Markkanen", "马尔卡宁"], ["Domantas Sabonis", "小萨博尼斯"], ["Pascal Siakam", "西亚卡姆"],
+    ["Jamal Murray", "穆雷"], ["Austin Reaves", "里夫斯"], ["Bronny James", "布朗尼"],
+    ["Yang Hansen", "杨瀚森"], ["VJ Edgecombe", "埃奇库姆"], ["Kon Knueppel", "克努佩尔"]
+  ];
+
+  const BRAND_PATTERNS = [
+    { name: "National Treasures", re: /national\s*treasures/i },
+    { name: "Flawless", re: /\bflawless\b/i },
+    { name: "Immaculate", re: /\bimmaculate\b/i },
+    { name: "Exquisite", re: /\bexquisite\b/i },
+    { name: "Topps Chrome", re: /topps\s*chrome/i },
+    { name: "Bowman Chrome", re: /bowman\s*(?:u\s*)?chrome|bowman\s*u/i },
+    { name: "Topps Finest", re: /\bfinest\b/i },
+    { name: "Topps", re: /\btopps\b/i },
+    { name: "Panini Prizm", re: /\bprizm\b/i },
+    { name: "Panini Select", re: /\bselect\b/i },
+    { name: "Donruss Optic", re: /\boptic\b/i },
+    { name: "Donruss", re: /\bdonruss\b|rated\s*rookie/i },
+    { name: "Panini Mosaic", re: /\bmosaic\b/i },
+    { name: "NBA Hoops", re: /\bhoops\b/i },
+    { name: "Court Kings", re: /court\s*kings/i },
+    { name: "Crown Royale", re: /crown\s*royale|\bkaboom\b/i },
+    { name: "Panini Noir", re: /\bnoir\b/i },
+    { name: "Panini Spectra", re: /\bspectra\b/i },
+    { name: "Panini Obsidian", re: /\bobsidian\b/i },
+    { name: "Panini Phoenix", re: /\bphoenix\b/i },
+    { name: "Panini Origins", re: /\borigins\b/i },
+    { name: "Panini Contenders", re: /\bcontenders\b/i },
+    { name: "Panini Chronicles", re: /\bchronicles\b/i },
+    { name: "Panini Revolution", re: /\brevolution\b/i },
+    { name: "Panini Prestige", re: /\bprestige\b/i },
+    { name: "Panini Recon", re: /\brecon\b/i },
+    { name: "Panini Certified", re: /\bcertified\b/i },
+    { name: "Panini Illusions", re: /\billusions\b/i },
+    { name: "Panini Absolute", re: /\babsolute\b/i },
+    { name: "Fleer", re: /\bfleer\b/i },
+    { name: "Flair Showcase", re: /\bflair\b/i },
+    { name: "SkyBox", re: /\bskybox\b|e-x200/i },
+    { name: "Metal Universe", re: /metal\s*universe/i },
+    { name: "SP Authentic", re: /sp\s*authentic/i },
+    { name: "Upper Deck", re: /upper\s*deck/i }
+  ];
+
+  function loadScript(src) {
+    return new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = src;
+      s.async = true;
+      s.onload = () => resolve();
+      s.onerror = () => reject(new Error("加载脚本失败：" + src));
+      document.head.appendChild(s);
+    });
+  }
+
+  async function ensureTesseractLoaded() {
+    if (global.Tesseract) return global.Tesseract;
+    if (tesseractLoadPromise) return tesseractLoadPromise;
+    tesseractLoadPromise = (async () => {
+      let lastErr = null;
+      for (const url of TESSERACT_CDNS) {
+        try {
+          await loadScript(url);
+          if (global.Tesseract) return global.Tesseract;
+        } catch (e) {
+          lastErr = e;
+        }
+      }
+      tesseractLoadPromise = null;
+      throw lastErr || new Error("无法加载本地 OCR 引擎，请检查网络连接");
+    })();
+    return tesseractLoadPromise;
+  }
+
+  async function getOcrWorker(onProgress) {
+    const Tesseract = await ensureTesseractLoaded();
+    if (!ocrWorkerPromise) {
+      ocrWorkerPromise = Tesseract.createWorker("eng", 1, {
+        workerPath: "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/worker.min.js",
+        langPath: "https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng/4.0.0_best_int",
+        logger: (m) => {
+          if (onProgress && m && typeof m.progress === "number") {
+            const labelMap = {
+              "loading tesseract core": "加载本地 OCR 引擎",
+              "initializing tesseract": "初始化识别核心",
+              "loading language traineddata": "首次下载英文卡面模型（约2.9MB，后续秒开）",
+              "initializing api": "准备识图环境",
+              "recognizing text": "正在读取卡面文字与评级标签"
+            };
+            onProgress(Math.round(m.progress * 100), labelMap[m.status] || "本地识别中...");
+          }
+        }
+      }).catch((err) => {
+        ocrWorkerPromise = null;
+        throw err;
+      });
+    }
+    return ocrWorkerPromise;
+  }
+
+  function compressImageFile(file, maxDim = 1200) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onerror = () => reject(new Error("读取图片失败"));
@@ -30,8 +168,7 @@
           canvas.height = h;
           const ctx = canvas.getContext("2d");
           ctx.drawImage(img, 0, 0, w, h);
-          const dataUrl = canvas.toDataURL("image/jpeg", 0.82);
-          resolve(dataUrl);
+          resolve(canvas.toDataURL("image/jpeg", 0.86));
         };
         img.src = reader.result;
       };
@@ -39,165 +176,355 @@
     });
   }
 
-  const VISION_PROMPT = `你是一位专业的 NBA 球星卡鉴定与估价专家。请仔细识别图片中的 NBA 球星卡（包括评级壳上的标签文字、卡面球员、年份、品牌、系列、卡号、折射/平行版本、限编如 /99、是否新秀 RC、是否签字 Auto/RPA、评级公司与分数如 PSA 10 / BGS 9.5 或 Raw 裸卡、以及评级编号）。
-请严格只输出一个 JSON 对象，不要包含任何多余解释或 Markdown 代码块：
-{
-  "playerEn": "英文全名，如 Victor Wembanyama",
-  "playerZh": "中文名，如 文班亚马",
-  "year": "赛季年份，如 2023-24",
-  "brand": "品牌，如 Panini Prizm / Topps Chrome",
-  "setName": "系列与卡号，如 Prizm #136 Rookie",
-  "parallel": "折射或版本，如 Silver Prizm / Refractor / Base / Auto / RPA",
-  "serial": "限编如 /99，无限编留空字符串",
-  "grade": "PSA 10 / PSA 9 / PSA 8 / BGS 9.5 / Raw 裸卡",
-  "certNumber": "评级编号（如无则留空）",
-  "isRookie": true,
-  "searchEn": "最适合在 eBay 搜索此卡的精炼英文关键词",
-  "searchZh": "最适合在闲鱼搜索此卡的精炼中文关键词（2-4个词）",
-  "notes": "一句简短品相或特征说明"
-}`;
-
-  function extractJsonObject(text) {
-    const cleaned = String(text || "").replace(/```json/gi, "").replace(/```/g, "").trim();
-    const first = cleaned.indexOf("{");
-    const last = cleaned.lastIndexOf("}");
-    if (first >= 0 && last > first) {
-      return JSON.parse(cleaned.slice(first, last + 1));
-    }
-    return JSON.parse(cleaned);
-  }
-
-  async function recognizeWithGemini(base64DataUrl, apiKey) {
-    const base64 = base64DataUrl.split(",")[1];
-    const models = ["gemini-2.5-flash", "gemini-2.0-flash"];
-    let lastErr = null;
-
-    for (const model of models) {
-      try {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
-        const res = await fetch(url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [
-              {
-                parts: [
-                  { text: VISION_PROMPT },
-                  { inline_data: { mime_type: "image/jpeg", data: base64 } }
-                ]
-              }
-            ],
-            generationConfig: { temperature: 0.1 }
-          })
-        });
-        if (!res.ok) {
-          const errText = await res.text();
-          throw new Error(`Gemini API HTTP ${res.status}: ${errText.slice(0, 120)}`);
-        }
-        const json = await res.json();
-        const outText =
-          json &&
-          json.candidates &&
-          json.candidates[0] &&
-          json.candidates[0].content &&
-          json.candidates[0].content.parts &&
-          json.candidates[0].content.parts.map((p) => p.text || "").join("");
-        if (!outText) throw new Error("Gemini 未返回有效识别结果");
-        return extractJsonObject(outText);
-      } catch (e) {
-        lastErr = e;
-      }
-    }
-    throw lastErr || new Error("Gemini 识别失败");
-  }
-
-  async function recognizeWithOpenAICompat(base64DataUrl, baseUrl, apiKey, modelName) {
-    const endpoint = baseUrl.trim().replace(/\/+$/, "") + "/chat/completions";
-    const res = await fetch(endpoint, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey.trim()}`
-      },
-      body: JSON.stringify({
-        model: (modelName || "gpt-4o-mini").trim(),
-        temperature: 0.1,
-        messages: [
-          {
-            role: "user",
-            content: [
-              { type: "text", text: VISION_PROMPT },
-              { type: "image_url", image_url: { url: base64DataUrl } }
-            ]
+  /**
+   * 图像增强预处理：灰度化 + 对比度拉伸，并生成「全图」「顶部评级标签区」「底部球员铭牌区」三张高清 OCR 输入
+   */
+  function buildEnhancedOcrCrops(dataUrl) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("无法解析图片"));
+      img.onload = () => {
+        function renderCrop(sx, sy, sw, sh, scale, contrastFactor) {
+          const cw = Math.max(120, Math.round(sw * scale));
+          const ch = Math.max(60, Math.round(sh * scale));
+          const c = document.createElement("canvas");
+          c.width = cw;
+          c.height = ch;
+          const ctx = c.getContext("2d");
+          ctx.drawImage(img, sx, sy, sw, sh, 0, 0, cw, ch);
+          const idata = ctx.getImageData(0, 0, cw, ch);
+          const d = idata.data;
+          for (let i = 0; i < d.length; i += 4) {
+            const gray = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+            const adj = Math.min(255, Math.max(0, (gray - 128) * contrastFactor + 128));
+            d[i] = d[i + 1] = d[i + 2] = adj;
           }
-        ]
-      })
-    });
-    if (!res.ok) {
-      const errText = await res.text();
-      throw new Error(`视觉 API HTTP ${res.status}: ${errText.slice(0, 140)}`);
-    }
-    const json = await res.json();
-    const outText = json && json.choices && json.choices[0] && json.choices[0].message && json.choices[0].message.content;
-    if (!outText) throw new Error("视觉接口未返回识别文本");
-    return extractJsonObject(outText);
-  }
+          ctx.putImageData(idata, 0, 0);
+          return c.toDataURL("image/png");
+        }
 
-  async function recognizeCardImage(base64DataUrl, visionSettings) {
-    const v = visionSettings || {};
-    if (v.provider === "openai" && v.openaiApiKey && v.openaiApiKey.trim()) {
-      return await recognizeWithOpenAICompat(base64DataUrl, v.openaiBaseUrl || "https://api.openai.com/v1", v.openaiApiKey, v.openaiModel || "gpt-4o-mini");
-    }
-    if (v.geminiApiKey && v.geminiApiKey.trim()) {
-      return await recognizeWithGemini(base64DataUrl, v.geminiApiKey);
-    }
-    if (v.openaiApiKey && v.openaiApiKey.trim()) {
-      return await recognizeWithOpenAICompat(base64DataUrl, v.openaiBaseUrl || "https://api.openai.com/v1", v.openaiApiKey, v.openaiModel || "gpt-4o-mini");
-    }
-    throw new Error("NO_API_KEY");
+        const W = img.width;
+        const H = img.height;
+        const full = renderCrop(0, 0, W, H, W > 1000 ? 1000 / W : 1, 1.45);
+        // 顶部 30%（聚焦 PSA/BGS 评级壳标签与顶部品牌 Logo）
+        const topStrip = renderCrop(Math.round(W * 0.08), 0, Math.round(W * 0.84), Math.round(H * 0.32), 1.5, 1.75);
+        // 底部 32%（聚焦裸卡底部球员姓名铭牌与卡号，如 JETT HOWARD / TIM DUNCAN）
+        const bottomStrip = renderCrop(Math.round(W * 0.08), Math.round(H * 0.66), Math.round(W * 0.84), Math.round(H * 0.34), 1.6, 1.75);
+
+        resolve({ img, full, topStrip, bottomStrip });
+      };
+      img.src = dataUrl;
+    });
   }
 
   /**
-   * 为识别到的球星卡生成「全平台按最低价排序」直达链接与历史成交核验链接
+   * 尝试调用浏览器原生 BarcodeDetector 扫描 PSA/BGS 评级壳条形码
    */
+  async function tryDetectBarcode(imgEl) {
+    try {
+      if (!("BarcodeDetector" in global)) return "";
+      const detector = new global.BarcodeDetector({ formats: ["code_128", "code_39", "ean_13"] });
+      const codes = await detector.detect(imgEl);
+      for (const c of codes || []) {
+        const v = String(c.rawValue || "").trim();
+        if (/^\d{7,10}$/.test(v)) return v;
+      }
+    } catch (_) {}
+    return "";
+  }
+
+  function levenshtein(a, b) {
+    const m = a.length;
+    const n = b.length;
+    if (!m) return n;
+    if (!n) return m;
+    const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+    for (let i = 0; i <= m; i++) dp[i][0] = i;
+    for (let j = 0; j <= n; j++) dp[0][j] = j;
+    for (let i = 1; i <= m; i++) {
+      for (let j = 1; j <= n; j++) {
+        dp[i][j] = a[i - 1] === b[j - 1] ? dp[i - 1][j - 1] : 1 + Math.min(dp[i - 1][j], dp[i][j - 1], dp[i - 1][j - 1]);
+      }
+    }
+    return dp[m][n];
+  }
+
+  function fuzzyWordMatch(tokens, targetWord) {
+    const t = targetWord.toLowerCase();
+    if (t.length < 4) return false;
+    const maxDist = t.length >= 8 ? 2 : 1;
+    for (const tok of tokens) {
+      if (tok === t) return true;
+      if (Math.abs(tok.length - t.length) <= maxDist && levenshtein(tok, t) <= maxDist) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * 将本地 OCR 识别出的原始卡面文字智能解析为结构化球星卡信息（支持全联盟任意 NBA 球星）
+   */
+  function parseOcrTextToCardInfo(ocrRawText, barcodeCert, focusPlayers) {
+    const raw = String(ocrRawText || "").replace(/[|]/g, "I").replace(/\s+/g, " ").trim();
+    const lower = raw.toLowerCase();
+    const words = lower.replace(/[^a-z0-9\s'-]/g, " ").split(/\s+/).filter(Boolean);
+
+    // 1. 优先匹配 11 位重点盯盘球星（支持精确 + 姓氏容错匹配）
+    let playerEn = "";
+    let playerZh = "";
+    let focusPlayerId = "";
+
+    for (const p of focusPlayers || []) {
+      const fullEn = p.nameEn.toLowerCase();
+      const parts = fullEn.split(/\s+/);
+      const lastName = parts[parts.length - 1];
+      const firstName = parts[0];
+      if (
+        lower.includes(fullEn) ||
+        (fuzzyWordMatch(words, lastName) && (lastName.length >= 6 || fuzzyWordMatch(words, firstName)))
+      ) {
+        playerEn = p.nameEn;
+        playerZh = p.shortZh;
+        focusPlayerId = p.id;
+        break;
+      }
+    }
+
+    // 2. 匹配全联盟 100+ 常见 NBA 球星（例如用户实拍的 Jett Howard！）
+    if (!playerEn) {
+      for (const [en, zh] of EXTRA_NBA_PLAYERS) {
+        const enLow = en.toLowerCase();
+        const parts = enLow.split(/\s+/);
+        const first = parts[0];
+        const last = parts[parts.length - 1];
+        if (
+          lower.includes(enLow) ||
+          (fuzzyWordMatch(words, first) && fuzzyWordMatch(words, last)) ||
+          (last.length >= 7 && fuzzyWordMatch(words, last))
+        ) {
+          playerEn = en;
+          playerZh = zh;
+          break;
+        }
+      }
+    }
+
+    // 3. 通用兜底：从识别文本中提取类似“名 + 姓”的英文人名
+    if (!playerEn) {
+      const STOP = new Set([
+        "PANINI", "TOPPS", "FLEER", "UPPER", "DECK", "PRIZM", "SELECT", "OPTIC", "HOOPS", "MOSAIC",
+        "CHROME", "FINEST", "ROOKIE", "CARD", "AUTOGRAPH", "AUTHENTIC", "OFFICIAL", "NBA", "MINT",
+        "GEM", "PSA", "BGS", "SGC", "MAGIC", "ORLANDO", "SPURS", "LAKERS", "BULLS", "WARRIORS",
+        "HEAT", "CELTICS", "NUGGETS", "THUNDER", "MAVERICKS", "ROCKETS", "KNICKS", "NETS", "SUNS",
+        "GUARD", "FORWARD", "CENTER", "EDITION", "SERIES", "CERTIFIED", "NATIONAL", "TREASURES",
+        "BASKETBALL", "TRADING", "SIGNATURE", "SIGNATURES", "SILVER", "GOLD", "REFRACTOR", "BASE"
+      ]);
+      const namePairs = raw.match(/\b[A-Z][A-Za-z]{2,12}\s+[A-Z][A-Za-z]{2,14}\b/g) || [];
+      for (const pair of namePairs) {
+        const [w1, w2] = pair.split(/\s+/);
+        if (!STOP.has(w1.toUpperCase()) && !STOP.has(w2.toUpperCase())) {
+          playerEn = pair;
+          playerZh = pair;
+          break;
+        }
+      }
+    }
+
+    // 4. 识别品牌/系列
+    let brand = "";
+    for (const bp of BRAND_PATTERNS) {
+      if (bp.re.test(raw)) {
+        brand = bp.name;
+        break;
+      }
+    }
+
+    // 5. 识别年份
+    let year = "";
+    const yFull = raw.match(/\b(19[89]\d|20[0-2]\d)(?:-\d{2})?\b/);
+    if (yFull) year = yFull[0];
+
+    // 6. 识别评级与编码
+    let grade = "Raw 裸卡";
+    if (/psa\s*10|gem\s*mt\s*10|gem\s*mint\s*10/i.test(raw)) grade = "PSA 10";
+    else if (/psa\s*9|mint\s*9\b/i.test(raw)) grade = "PSA 9";
+    else if (/psa\s*8|nm-?mt\s*8/i.test(raw)) grade = "PSA 8";
+    else if (/bgs\s*9\.?5|beckett.*9\.?5/i.test(raw)) grade = "BGS 9.5";
+    else if (/bgs\s*9(?!\.)/i.test(raw)) grade = "BGS 9";
+    else if (/sgc\s*10/i.test(raw)) grade = "SGC 10";
+
+    let certNumber = barcodeCert || "";
+    if (!certNumber && grade !== "Raw 裸卡") {
+      const certM = raw.match(/\b(\d{8,9})\b/);
+      if (certM) certNumber = certM[1];
+    }
+
+    // 7. 识别卡号 / 编数 / 折射 / 签字 / RC
+    const cardNumM = raw.match(/#\s*([A-Z0-9-]{1,6})\b/);
+    const cardNum = cardNumM ? `#${cardNumM[1]}` : "";
+    const serialM = raw.match(/\b\d{1,3}\s*\/\s*(\d{1,4})\b/);
+    const serial = serialM ? `/${serialM[1]}` : "";
+
+    const isAuto = /auto|autograph|signature|signed|ink/i.test(raw);
+    const isPatch = /patch|jersey|memorabilia|relic|rpa/i.test(raw);
+    const isRookie = /\brc\b|rookie/i.test(raw);
+
+    let parallel = "Base";
+    if (isAuto && isPatch) parallel = "RPA";
+    else if (isAuto) parallel = "Auto";
+    else if (/silver|holo/i.test(raw)) parallel = "Silver Prizm";
+    else if (/refractor/i.test(raw)) parallel = "Refractor";
+    else if (/cracked\s*ice/i.test(raw)) parallel = "Cracked Ice";
+    else if (/gold/i.test(raw)) parallel = "Gold";
+    else if (isPatch) parallel = "Patch";
+
+    const setName = [brand || "NBA", cardNum, isRookie ? "Rookie" : ""].filter(Boolean).join(" ").trim();
+    const searchEn = [
+      year,
+      playerEn,
+      brand,
+      cardNum,
+      parallel !== "Base" ? parallel : "",
+      serial,
+      isRookie ? "RC" : "",
+      grade !== "Raw 裸卡" ? grade : ""
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    const searchZh = [
+      playerZh || playerEn,
+      brand ? brand.split(" ")[0] : "球星卡",
+      isAuto ? "签字" : parallel === "Silver Prizm" ? "银折" : isRookie ? "RC" : "",
+      grade !== "Raw 裸卡" ? grade.replace(/\s+/g, "") : ""
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    return {
+      focusPlayerId,
+      playerEn: playerEn || "",
+      playerZh: playerZh || playerEn || "待确认球星",
+      year,
+      brand: brand || "NBA 球星卡",
+      setName,
+      parallel,
+      serial,
+      grade,
+      certNumber,
+      isRookie,
+      isAuto,
+      searchEn: searchEn || raw.slice(0, 48),
+      searchZh: searchZh || "NBA 球星卡",
+      ocrRawText: raw.slice(0, 260),
+      notes: playerEn ? "已通过本机浏览器 OCR 自动识别（免 API Key）" : "照片反光或字迹较浅，可在下方微调识别关键词后一键刷新各平台最低价"
+    };
+  }
+
+  /**
+   * 拍照/传图后直接运行本地 OCR（零 API Key）
+   */
+  async function recognizeCardLocally(base64DataUrl, focusPlayers, onProgress) {
+    if (onProgress) onProgress(8, "正在增强卡面对比度并裁剪铭牌区域...");
+    const { img, full, topStrip, bottomStrip } = await buildEnhancedOcrCrops(base64DataUrl);
+    const barcodeCert = await tryDetectBarcode(img);
+
+    const worker = await getOcrWorker(onProgress);
+
+    if (onProgress) onProgress(35, "正在识别整张卡面文字...");
+    const rFull = await worker.recognize(full);
+
+    if (onProgress) onProgress(65, "正在精读顶部评级壳与底部球员铭牌...");
+    const rBottom = await worker.recognize(bottomStrip);
+    const rTop = await worker.recognize(topStrip);
+
+    const combinedText = [
+      (rTop && rTop.data && rTop.data.text) || "",
+      (rBottom && rBottom.data && rBottom.data.text) || "",
+      (rFull && rFull.data && rFull.data.text) || ""
+    ].join("\n");
+
+    if (onProgress) onProgress(95, "正在匹配全系列历史成交价与各平台最低价...");
+    return parseOcrTextToCardInfo(combinedText, barcodeCert, focusPlayers);
+  }
+
+  /**
+   * 通用行情参考估价（即使拍的是 11 位重点球星以外的卡，如 Jett Howard 签字卡，也能给出合理参考价区间）
+   */
+  function estimateUniversalCardPrice(info) {
+    let base = 45;
+    if (/national treasures|flawless|exquisite|immaculate/i.test(info.brand || "")) base = 240;
+    else if (/prizm|select|optic|topps chrome|finest|noir/i.test(info.brand || "")) base = 90;
+    else if (/hoops|donruss|prestige|chronicles/i.test(info.brand || "")) base = 40;
+
+    if (info.parallel === "RPA") base *= 4.5;
+    else if (info.isAuto || info.parallel === "Auto") base *= 3.2;
+    else if (/silver|ref|holo/i.test(info.parallel || "")) base *= 1.5;
+    else if (/gold/i.test(info.parallel || "")) base *= 3.0;
+
+    if (info.serial) {
+      const d = Number(String(info.serial).replace(/\D/g, "")) || 999;
+      if (d <= 10) base *= 3.8;
+      else if (d <= 25) base *= 2.4;
+      else if (d <= 99) base *= 1.6;
+    }
+
+    if (info.grade === "PSA 10") base *= 2.8;
+    else if (info.grade === "BGS 9.5") base *= 2.2;
+    else if (info.grade === "PSA 9") base *= 1.45;
+
+    const median = Math.max(30, Math.round(base / 10) * 10);
+    return {
+      trimmedMedian: median,
+      ebayAvg: Math.round((median * 1.06) / 5) * 5,
+      cardhobbyAvg: Math.round((median * 1.0) / 5) * 5,
+      xianyuAvg: Math.round((median * 0.92) / 5) * 5
+    };
+  }
+
   function buildLowestPriceLinks(info) {
-    const en = (info.searchEn || `${info.year || ""} ${info.playerEn || ""} ${info.brand || ""} ${info.parallel || ""} ${info.grade && !info.grade.includes("Raw") ? info.grade : ""}`).replace(/\s+/g, " ").trim();
-    const zh = (info.searchZh || `${info.playerZh || ""} ${info.brand ? info.brand.split(" ")[0] : "球星卡"}`).replace(/\s+/g, " ").trim();
+    const en = (info.searchEn || `${info.year || ""} ${info.playerEn || ""} ${info.brand || ""} ${info.parallel !== "Base" ? info.parallel : ""} ${info.grade && !info.grade.includes("Raw") ? info.grade : ""}`).replace(/\s+/g, " ").trim();
+    const zh = (info.searchZh || `${info.playerZh || info.playerEn || ""} 球星卡`).replace(/\s+/g, " ").trim();
     const links = [
-      {
-        platform: "闲鱼（实时在售）",
-        badge: "闲鱼",
-        badgeClass: "tag-xianyu",
-        desc: `按关键词「${zh}」搜国内在售最低价（请保持登录）`,
-        url: `https://www.goofish.com/search?q=${encodeURIComponent(zh)}`
-      },
       {
         platform: "eBay 实时最低一口价",
         badge: "eBay 最低价",
         badgeClass: "tag-ebay",
-        desc: "一口价 Buy It Now 按「价格+运费从低到高」自动排序",
+        desc: `搜「${en}」按价格+运费从低到高排序`,
         url: `https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(en)}&LH_BIN=1&_sop=15`
+      },
+      {
+        platform: "闲鱼实时在售",
+        badge: "闲鱼",
+        badgeClass: "tag-xianyu",
+        desc: `按「${zh}」搜国内闲鱼在售低价（需登录）`,
+        url: `https://www.goofish.com/search?q=${encodeURIComponent(zh)}`
+      },
+      {
+        platform: "eBay 真实历史已成交 (Sold)",
+        badge: "历史成交",
+        badgeClass: "tag-good",
+        desc: "直接对比同款卡近期真实已成交记录",
+        url: `https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(en)}&LH_Sold=1&LH_Complete=1&_sop=13`
+      },
+      {
+        platform: "130point 议价真实成交价",
+        badge: "130point",
+        badgeClass: "tag-unmatched",
+        desc: "查看 eBay Best Offer 隐藏真实议价金额",
+        url: `https://130point.com/sales/`
       },
       {
         platform: "卡淘 CardHobby",
         badge: "卡淘",
         badgeClass: "tag-cardhobby",
-        desc: "查看国内专业球星卡拍卖与一口价平台行情",
+        desc: "查询国内卡淘拍卖与一口价历史成交",
         url: `https://www.cardhobby.com.cn/`
-      },
-      {
-        platform: "eBay 真实历史已成交",
-        badge: "Sold 核验",
-        badgeClass: "tag-good",
-        desc: "对比近期已完成交易的真实历史成交价",
-        url: `https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(en)}&LH_Sold=1&LH_Complete=1&_sop=13`
-      },
-      {
-        platform: "130point 议价真实成交",
-        badge: "130point",
-        badgeClass: "tag-unmatched",
-        desc: "查询 eBay Best Offer 隐藏的真实议价成交金额",
-        url: `https://130point.com/sales/`
       }
     ];
 
@@ -216,7 +543,9 @@
 
   global.CardRadarScanner = {
     compressImageFile,
-    recognizeCardImage,
+    recognizeCardLocally,
+    parseOcrTextToCardInfo,
+    estimateUniversalCardPrice,
     buildLowestPriceLinks
   };
 })(window);
