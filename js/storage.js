@@ -1,6 +1,5 @@
 /**
- * CourtSide Radar - 本地持久化与数据导入导出模块
- * 支持 LocalStorage 自动保存 + 一键导出/导入 JSON（用于公司与家里双端无缝同步）
+ * CourtSide Radar - 本地持久化与数据导入导出模块（支持 v1 -> v2 全卡库无缝升级迁移）
  */
 (function (global) {
   const STORAGE_KEY = "courtside_radar_state_v1";
@@ -9,7 +8,7 @@
     fxRate: 7.25,
     intlShippingCny: 95,
     includeLandedCost: false,
-    globalAlertRatio: 1.0, // 默认 <= 100% 历史成交中位数即触发提醒
+    globalAlertRatio: 1.0,
     hideBlockedNoise: false,
     soundEnabled: true,
     browserNotifyEnabled: true,
@@ -23,7 +22,7 @@
       serverChanKey: ""
     },
     sync: {
-      githubRepoUrl: "",
+      githubRepoUrl: "https://github.com/tkyko159357/nba-card-radar.git",
       githubProxyUrl: "",
       googleDrivePath: "G:\\我的云端硬盘\\nba-card-radar"
     }
@@ -36,7 +35,8 @@
   function createInitialState() {
     const seed = global.CardRadarSeed;
     return {
-      version: "1.0.0",
+      version: "2.0.0",
+      catalogVersion: seed.CATALOG_VERSION || 2,
       updatedAt: new Date().toISOString(),
       players: deepClone(seed.PLAYERS),
       cards: deepClone(seed.CARDS),
@@ -48,32 +48,84 @@
     };
   }
 
-  function loadState() {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return createInitialState();
-      const parsed = JSON.parse(raw);
-      const base = createInitialState();
+  /**
+   * 当基准卡库升级（例如从初版升级到全系列+裸卡完整版）时，自动合并新卡种并保留用户自定义设置与手动数据
+   */
+  function migrateIfNeeded(parsed, base) {
+    const currentVer = Number(parsed.catalogVersion || 1);
+    const targetVer = Number(base.catalogVersion || 2);
+    if (currentVer >= targetVer) {
       return {
         ...base,
         ...parsed,
         settings: {
           ...base.settings,
           ...(parsed.settings || {}),
-          channels: {
-            ...base.settings.channels,
-            ...((parsed.settings && parsed.settings.channels) || {})
-          },
-          sync: {
-            ...base.settings.sync,
-            ...((parsed.settings && parsed.settings.sync) || {})
-          }
+          channels: { ...base.settings.channels, ...((parsed.settings && parsed.settings.channels) || {}) },
+          sync: { ...base.settings.sync, ...((parsed.settings && parsed.settings.sync) || {}) }
         },
         noiseRules: {
           ...base.noiseRules,
           ...(parsed.noiseRules || {})
         }
       };
+    }
+
+    // 保留用户手动新增的自定义卡与自定义成交记录
+    const customCards = (parsed.cards || []).filter((c) => String(c.id || "").startsWith("custom-"));
+    const customSales = (parsed.sales || []).filter((s) => String(s.id || "").startsWith("sale-"));
+    const customListings = (parsed.listings || []).filter((l) => !String(l.id || "").startsWith("lst-10"));
+
+    // 保留用户对旧卡调整过的 watchEnabled / targetPriceCny / alertRatio
+    const prevCardMap = {};
+    (parsed.cards || []).forEach((c) => {
+      prevCardMap[c.id] = c;
+    });
+
+    const mergedCards = [
+      ...customCards,
+      ...base.cards.map((c) => {
+        const old = prevCardMap[c.id];
+        if (!old) return c;
+        return {
+          ...c,
+          watchEnabled: old.watchEnabled,
+          targetPriceCny: old.targetPriceCny,
+          alertRatio: old.alertRatio
+        };
+      })
+    ];
+
+    const merged = {
+      ...base,
+      version: "2.0.0",
+      catalogVersion: targetVer,
+      cards: mergedCards,
+      sales: [...base.sales, ...customSales],
+      listings: [...customListings, ...base.listings],
+      settings: {
+        ...base.settings,
+        ...(parsed.settings || {}),
+        channels: { ...base.settings.channels, ...((parsed.settings && parsed.settings.channels) || {}) },
+        sync: { ...base.settings.sync, ...((parsed.settings && parsed.settings.sync) || {}) }
+      },
+      noiseRules: {
+        ...base.noiseRules,
+        ...(parsed.noiseRules || {})
+      }
+    };
+
+    saveState(merged);
+    return merged;
+  }
+
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      const base = createInitialState();
+      if (!raw) return base;
+      const parsed = JSON.parse(raw);
+      return migrateIfNeeded(parsed, base);
     } catch (err) {
       console.warn("读取本地数据失败，回退至默认数据:", err);
       return createInitialState();
@@ -122,16 +174,7 @@
       throw new Error("无效的备份文件格式：缺少 cards 或 sales 字段");
     }
     const base = createInitialState();
-    return {
-      ...base,
-      ...data,
-      settings: {
-        ...base.settings,
-        ...(data.settings || {}),
-        channels: { ...base.settings.channels, ...((data.settings && data.settings.channels) || {}) },
-        sync: { ...base.settings.sync, ...((data.settings && data.settings.sync) || {}) }
-      }
-    };
+    return migrateIfNeeded(data, base);
   }
 
   global.CardRadarStorage = {

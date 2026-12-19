@@ -6,12 +6,22 @@
     "warning": ["折痕", "压痕", "划痕", "打包", "creased", "damaged", "lot"]
   },
   "watchlist": [
+    { "id": "mj-86-fleer-57-raw", "name": "乔丹 1986-87 Fleer #57 RC 裸卡", "query": "1986 Fleer 57 Michael Jordan -PSA -BGS -SGC -reprint", "medianCny": 15500, "alertRatio": 1.0 },
     { "id": "mj-86-fleer-57-psa8", "name": "乔丹 1986-87 Fleer #57 RC PSA 8", "query": "1986 Fleer 57 Michael Jordan PSA 8", "medianCny": 39500, "alertRatio": 1.0 },
+    { "id": "mj-96-tc-139-raw", "name": "乔丹 1996-97 Topps Chrome #139 裸卡", "query": "1996 Topps Chrome 139 Michael Jordan -PSA -BGS", "medianCny": 1650, "alertRatio": 1.0 },
+    { "id": "kb-96-tc-138-raw", "name": "科比 1996-97 Topps Chrome #138 RC 裸卡", "query": "1996 Topps Chrome 138 Kobe Bryant -PSA -BGS", "medianCny": 6500, "alertRatio": 1.0 },
+    { "id": "kb-96-topps-138-raw", "name": "科比 1996-97 Topps #138 RC 裸卡", "query": "1996 Topps 138 Kobe Bryant -PSA -BGS", "medianCny": 680, "alertRatio": 1.0 },
     { "id": "kb-96-topps-138-psa10", "name": "科比 1996-97 Topps #138 RC PSA 10", "query": "1996 Topps 138 Kobe Bryant PSA 10", "medianCny": 7200, "alertRatio": 1.0 },
+    { "id": "lbj-03-topps-221-raw", "name": "詹姆斯 2003-04 Topps #221 RC 裸卡", "query": "2003 Topps 221 LeBron James -PSA -BGS", "medianCny": 1400, "alertRatio": 1.0 },
+    { "id": "lbj-20-prizm-1-silver-raw", "name": "詹姆斯 2020-21 Prizm #1 致敬科比银折 裸卡", "query": "2020 Prizm 1 LeBron James Silver -PSA -BGS", "medianCny": 420, "alertRatio": 1.0 },
     { "id": "lbj-20-prizm-1-silver-psa10", "name": "詹姆斯 2020-21 Prizm #1 致敬科比银折 PSA 10", "query": "2020 Prizm 1 LeBron James Silver PSA 10", "medianCny": 2380, "alertRatio": 1.0 },
+    { "id": "td-97-tc-115-raw", "name": "邓肯 1997-98 Topps Chrome #115 RC 裸卡", "query": "1997 Topps Chrome 115 Tim Duncan -PSA -BGS", "medianCny": 550, "alertRatio": 1.0 },
     { "id": "td-97-tc-115-psa10", "name": "邓肯 1997-98 Topps Chrome #115 RC PSA 10", "query": "1997 Topps Chrome 115 Tim Duncan PSA 10", "medianCny": 5900, "alertRatio": 1.0 },
+    { "id": "mg-02-tc-124-raw", "name": "吉诺比利 2002-03 Topps Chrome #124 RC 裸卡", "query": "2002 Topps Chrome 124 Manu Ginobili -PSA -BGS", "medianCny": 280, "alertRatio": 1.0 },
     { "id": "mg-02-tc-124-psa10", "name": "吉诺比利 2002-03 Topps Chrome #124 RC PSA 10", "query": "2002 Topps Chrome 124 Manu Ginobili PSA 10", "medianCny": 2550, "alertRatio": 1.0 },
+    { "id": "tp-01-tc-155-raw", "name": "帕克 2001-02 Topps Chrome #155 RC 裸卡", "query": "2001 Topps Chrome 155 Tony Parker -PSA -BGS", "medianCny": 220, "alertRatio": 1.0 },
     { "id": "tp-01-tc-155-psa10", "name": "帕克 2001-02 Topps Chrome #155 RC PSA 10", "query": "2001 Topps Chrome 155 Tony Parker PSA 10", "medianCny": 2180, "alertRatio": 1.0 },
+    { "id": "kl-12-prizm-209-raw", "name": "莱昂纳德 2012-13 Prizm #209 RC 裸卡", "query": "2012 Prizm 209 Kawhi Leonard -PSA -BGS", "medianCny": 680, "alertRatio": 1.0 },
     { "id": "kl-12-prizm-209-psa10", "name": "莱昂纳德 2012-13 Prizm #209 RC PSA 10", "query": "2012 Prizm 209 Kawhi Leonard PSA 10", "medianCny": 3150, "alertRatio": 1.0 }
   ]
 }

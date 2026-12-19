@@ -109,8 +109,9 @@
     if (/psa\s*7/.test(t)) return "PSA 7";
     if (/bgs\s*9\.?5/.test(t)) return "BGS 9.5";
     if (/bgs\s*9(?!\.)/.test(t)) return "BGS 9";
+    if (/bgs\s*8\.?5/.test(t)) return "BGS 8.5";
     if (/sgc\s*10/.test(t)) return "SGC 10";
-    if (/裸卡|raw|未评/.test(t)) return "Raw 裸卡";
+    if (/裸卡|raw|未评|无评级|散卡|原卡/.test(t)) return "Raw 裸卡";
     return "";
   }
 
@@ -277,7 +278,7 @@
     if (fullYearMatch) {
       detectedYear = fullYearMatch[1];
     } else {
-      const shortYearMatch = text.match(/\b(86|93|96|97|01|02|03|08|12|14|15|18|19|20)[-\s]?(87|94|97|98|02|03|04|09|13|15|16|19|20|21)?\b/);
+      const shortYearMatch = text.match(/\b(84|86|87|88|90|92|93|95|96|97|98|99|01|02|03|06|07|08|09|12|13|14|15|16|17|18|19|20|21)[-\s]?(85|87|88|89|91|93|94|96|97|98|99|00|02|03|04|07|08|09|10|13|14|15|16|17|18|19|20|21|22)?\b/);
       if (shortYearMatch) {
         const yy = Number(shortYearMatch[1]);
         detectedYear = yy >= 80 ? `19${shortYearMatch[1]}` : `20${shortYearMatch[1]}`;
@@ -305,14 +306,19 @@
     // 5. 识别评级
     const detectedGrade = extractGradeFromText(rawText);
 
-    // 6. 与标准卡库打分匹配
+    // 6. 与标准卡库打分匹配（未标注 PSA/BGS 时自动倾向匹配 Raw 裸卡）
+    const hasExplicitGrader = /\b(psa|bgs|sgc|cgc)\b/i.test(rawText);
     const scored = cards.map((c) => {
       let score = 0;
       if (matchedPlayer && c.playerId === matchedPlayer.id) score += 45;
       if (detectedYear && c.year.startsWith(detectedYear)) score += 20;
       if (detectedSeries && (`${c.brand} ${c.setName}`).toLowerCase().includes(detectedSeries)) score += 20;
       if (detectedParallel && c.parallel.toLowerCase() === detectedParallel.toLowerCase()) score += 15;
-      if (detectedGrade && c.grade.toLowerCase() === detectedGrade.toLowerCase()) score += 12;
+      if (detectedGrade && c.grade.toLowerCase() === detectedGrade.toLowerCase()) {
+        score += 18;
+      } else if (!detectedGrade && !hasExplicitGrader && c.isRaw) {
+        score += 10;
+      }
       // 卡号精准加分
       const numMatch = c.setName.match(/#(\d+)/);
       if (numMatch && text.includes(numMatch[1])) score += 14;

@@ -12,6 +12,8 @@
   let ui = {
     tab: "radar", // radar | comps | parser | watchlist | settings
     playerFilter: "all", // all | spurs | jordan | kobe | ...
+    gradeFilter: "all", // all | raw | graded | PSA 10 | PSA 9 | BGS 9.5
+    categoryFilter: "all", // all | rc | parallel | insert | auto | base
     platformFilter: "all",
     onlyDeals: false,
     searchQuery: "",
@@ -108,6 +110,64 @@
     return playerId === ui.playerFilter;
   }
 
+  function gradeFilterMatches(card) {
+    if (!card || ui.gradeFilter === "all") return true;
+    const isRaw = card.isRaw || String(card.grade || "").includes("Raw");
+    if (ui.gradeFilter === "raw") return isRaw;
+    if (ui.gradeFilter === "graded") return !isRaw;
+    return card.grade === ui.gradeFilter;
+  }
+
+  function categoryFilterMatches(card) {
+    if (!card || ui.categoryFilter === "all") return true;
+    return card.category === ui.categoryFilter;
+  }
+
+  function renderGradeBadge(grade) {
+    const g = String(grade || "");
+    if (g.includes("Raw")) return `<span class="tag tag-raw">🃏 ${esc(g)}</span>`;
+    if (g === "PSA 10") return `<span class="tag tag-psa10">⭐ ${esc(g)}</span>`;
+    return `<span class="tag tag-grade">${esc(g)}</span>`;
+  }
+
+  function renderCategoryBadge(category) {
+    const map = Seed.CARD_CATEGORIES || {};
+    const cat = map[category];
+    if (!cat || category === "all") return "";
+    return `<span class="tag tag-cat">${esc(cat.label)}</span>`;
+  }
+
+  function renderGradeAndCategoryPills(showCategory = true) {
+    const grades = [
+      { id: "all", label: "全部品相" },
+      { id: "raw", label: "🃏 仅看裸卡 (Raw)" },
+      { id: "graded", label: "🛡️ 仅看评级卡" },
+      { id: "PSA 10", label: "PSA 10" },
+      { id: "PSA 9", label: "PSA 9" },
+      { id: "BGS 9.5", label: "BGS 9.5" }
+    ];
+    const cats = Object.values(Seed.CARD_CATEGORIES || {});
+    return `
+      <div class="pill-row">
+        ${grades
+          .map(
+            (g) => `<button class="pill ${ui.gradeFilter === g.id ? "active" : ""}" data-gfilter="${g.id}">${esc(g.label)}</button>`
+          )
+          .join("")}
+        ${
+          showCategory
+            ? `<span style="color:var(--border-strong);margin:0 2px;">|</span>` +
+              cats
+                .map(
+                  (c) => `<button class="pill ${ui.categoryFilter === c.id ? "active" : ""}" data-cfilter="${c.id}">${esc(c.label)}</button>`
+                )
+                .join("")
+            : ""
+        }
+      </div>
+    `;
+  }
+
   function renderPlayerPills() {
     return `
       <div class="pill-row">
@@ -133,6 +193,18 @@
         render();
       });
     });
+    root.querySelectorAll("[data-gfilter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        ui.gradeFilter = btn.dataset.gfilter;
+        render();
+      });
+    });
+    root.querySelectorAll("[data-cfilter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        ui.categoryFilter = btn.dataset.cfilter;
+        render();
+      });
+    });
   }
 
   // ==================== 视图 1：闲鱼捡漏雷达 ====================
@@ -142,10 +214,13 @@
     const totalSteals = allEval.filter((e) => e.dealTier === "steal").length;
     const blockedCount = allEval.filter((e) => e.noise.isBlocked).length;
     const watchedCards = state.cards.filter((c) => c.watchEnabled).length;
+    const rawCardCount = state.cards.filter((c) => c.isRaw || String(c.grade || "").includes("Raw")).length;
+    const gradedCardCount = state.cards.length - rawCardCount;
 
     const filtered = allEval
       .filter((e) => {
         if (e.card && !playerFilterMatches(e.card.playerId)) return false;
+        if (e.card && !gradeFilterMatches(e.card)) return false;
         if (ui.platformFilter !== "all" && e.listing.platform !== ui.platformFilter) return false;
         if (ui.onlyDeals && !e.isDeal) return false;
         if (state.settings.hideBlockedNoise && e.noise.isBlocked) return false;
@@ -205,7 +280,7 @@
                   <div class="deal-meta">
                     <span class="tag ${platClass}">${esc(plat.name)}</span>
                     ${statusTag}
-                    ${c ? `<span class="tag tag-grade">${esc(c.grade)}</span>` : ""}
+                    ${c ? renderGradeBadge(c.grade) : ""}
                     ${c && c.isRookie ? `<span class="tag tag-rc">RC 新秀</span>` : ""}
                     <span class="text-muted">卖家：${esc(l.sellerName || "个人卖家")} (${esc(l.sellerCredit || "未知")})</span>
                     <span class="text-muted">· ${esc(l.listedAt || "刚刚")}</span>
@@ -218,7 +293,12 @@
                           <span class="roster-dot" style="background:${player.color}"></span>
                           <strong>${esc(player.shortZh)}</strong>
                           <span>${esc(c.year)} ${esc(c.setName)} · ${esc(c.parallel)} ${esc(c.serial)}</span>
-                          <span class="text-muted">| 历史成交样本 ${item.stats.count} 笔</span>
+                          <span class="text-muted">| 样本 ${item.stats.count} 笔</span>
+                          ${
+                            (c.isRaw || String(c.grade).includes("Raw")) && c.gradeRef && (c.gradeRef["PSA 10"] || c.gradeRef["PSA 9"] || c.gradeRef["BGS 9.5"])
+                              ? `<span class="text-accent">| 送评参考：${c.gradeRef["PSA 10"] ? `PSA 10 约 ${Engine.formatCny(c.gradeRef["PSA 10"])}` : c.gradeRef["BGS 9.5"] ? `BGS 9.5 约 ${Engine.formatCny(c.gradeRef["BGS 9.5"])}` : `PSA 9 约 ${Engine.formatCny(c.gradeRef["PSA 9"])}`}</span>`
+                              : ""
+                          }
                         </div>`
                       : ""
                   }
@@ -271,9 +351,9 @@
           <div class="kpi-sub">引流占位价 / DIY 复刻 / 异常低价</div>
         </div>
         <div class="kpi-card">
-          <div class="kpi-label"><span>监控中经典卡种</span><span>🃏</span></div>
+          <div class="kpi-label"><span>监控中全系列卡种</span><span>🃏</span></div>
           <div class="kpi-value text-accent">${watchedCards}</div>
-          <div class="kpi-sub">覆盖乔丹/科比/詹姆斯及马刺四将</div>
+          <div class="kpi-sub">含裸卡 ${rawCardCount} 款 + 评级卡 ${gradedCardCount} 款</div>
         </div>
         <div class="kpi-card">
           <div class="kpi-label"><span>当前触发门槛</span><span>⚖️</span></div>
@@ -284,6 +364,7 @@
 
       <div class="filter-bar">
         ${renderPlayerPills()}
+        ${renderGradeAndCategoryPills(false)}
         <div class="controls-row">
           <div class="control-group">
             <span>平台：</span>
@@ -316,6 +397,8 @@
   function renderCompsView() {
     const filteredCards = state.cards.filter((c) => {
       if (!playerFilterMatches(c.playerId)) return false;
+      if (!gradeFilterMatches(c)) return false;
+      if (!categoryFilterMatches(c)) return false;
       if (ui.searchQuery.trim()) {
         const q = ui.searchQuery.trim().toLowerCase();
         const p = getPlayerById(c.playerId);
@@ -349,9 +432,9 @@
             </td>
             <td>
               <div><strong>${esc(c.year)} ${esc(c.setName)}</strong></div>
-              <div class="text-muted" style="font-size:11.5px;">${esc(c.parallel)} ${esc(c.serial)} ${c.isRookie ? "· RC" : ""}</div>
+              <div class="text-muted" style="font-size:11.5px;">${esc(c.parallel)} ${esc(c.serial)} ${renderCategoryBadge(c.category)}</div>
             </td>
-            <td><span class="tag tag-grade">${esc(c.grade)}</span></td>
+            <td>${renderGradeBadge(c.grade)}</td>
             <td><strong>${Engine.formatCny(st.trimmedMedian)}</strong></td>
             <td class="text-muted">${Engine.formatCny(st.minPrice)} ~ ${Engine.formatCny(st.maxPrice)}</td>
             <td>${ebayAvg}</td>
@@ -438,9 +521,10 @@
 
       <div class="filter-bar">
         ${renderPlayerPills()}
+        ${renderGradeAndCategoryPills(true)}
         <div class="controls-row">
           <div class="control-group">
-            <input class="input" style="min-width:260px;" id="inpCompsSearch" placeholder="按年份 / 系列 / 折射 / 评级搜索..." value="${esc(ui.searchQuery)}" />
+            <input class="input" style="min-width:260px;" id="inpCompsSearch" placeholder="按年份 / 系列 / 折射 / 裸卡 / 评级搜索..." value="${esc(ui.searchQuery)}" />
           </div>
           <div class="control-group">
             <label class="switch-label">
@@ -566,9 +650,10 @@
           <div class="page-desc">逛闲鱼看到心仪卡片不确定值不值？直接复制标题、描述和标价，1 秒完成黑话识别 + 防坑排查 + 历史价对标</div>
         </div>
         <div class="topbar-actions">
-          <button class="btn btn-sm" data-sample="steal">样例1：小卡马刺银折捡漏</button>
-          <button class="btn btn-sm" data-sample="bait">样例2：乔丹1元引流陷阱</button>
-          <button class="btn btn-sm" data-sample="diy">样例3：科比DIY复刻拦截</button>
+          <button class="btn btn-sm" data-sample="steal">样例1：小卡银折PSA9捡漏</button>
+          <button class="btn btn-sm" data-sample="rawsteal">样例2：邓肯97 TC裸卡捡漏</button>
+          <button class="btn btn-sm" data-sample="bait">样例3：乔丹1元引流陷阱</button>
+          <button class="btn btn-sm" data-sample="diy">样例4：科比DIY复刻拦截</button>
         </div>
       </div>
 
@@ -597,7 +682,20 @@
 
   // ==================== 视图 4：预警规则与黑话库 ====================
   function renderWatchlistView() {
-    const rows = state.cards
+    const filteredWatch = state.cards.filter((c) => {
+      if (!playerFilterMatches(c.playerId)) return false;
+      if (!gradeFilterMatches(c)) return false;
+      if (!categoryFilterMatches(c)) return false;
+      if (ui.searchQuery.trim()) {
+        const q = ui.searchQuery.trim().toLowerCase();
+        const p = getPlayerById(c.playerId);
+        const hay = `${p.shortZh} ${p.nameEn} ${c.year} ${c.brand} ${c.setName} ${c.parallel} ${c.grade}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const rows = filteredWatch
       .map((c) => {
         const p = getPlayerById(c.playerId);
         const st = Engine.computeCardStats(c, state.sales, state.settings);
@@ -610,7 +708,7 @@
               </label>
             </td>
             <td><strong>${esc(p.shortZh)}</strong></td>
-            <td>${esc(c.year)} ${esc(c.setName)} · ${esc(c.parallel)} <span class="tag tag-grade">${esc(c.grade)}</span></td>
+            <td>${esc(c.year)} ${esc(c.setName)} · ${esc(c.parallel)} ${renderGradeBadge(c.grade)}</td>
             <td>${Engine.formatCny(st.trimmedMedian)}</td>
             <td>
               <input class="input" style="width:100px;padding:4px 8px;" type="number" data-edit-target="${c.id}" value="${c.targetPriceCny}" />
@@ -631,7 +729,18 @@
       <div class="topbar">
         <div>
           <div class="page-title">🔔 自选预警规则与球星黑话词典</div>
-          <div class="page-desc">精细控制每张卡的监控开关与理想入手价，同时维护中英文黑话与噪音拦截词库</div>
+          <div class="page-desc">精细控制每张裸卡与评级卡的监控开关与理想入手价（共 ${state.cards.length} 款），同时维护中英文黑话与噪音拦截词库</div>
+        </div>
+      </div>
+
+      <div class="filter-bar">
+        ${renderPlayerPills()}
+        ${renderGradeAndCategoryPills(true)}
+        <div class="controls-row">
+          <div class="control-group">
+            <input class="input" style="min-width:260px;" id="inpWatchSearch" placeholder="按卡名/年份/裸卡/PSA搜索..." value="${esc(ui.searchQuery)}" />
+          </div>
+          <div class="text-muted" style="font-size:12.5px;">当前显示 ${filteredWatch.length} / ${state.cards.length} 款</div>
         </div>
       </div>
 
@@ -639,7 +748,7 @@
         <div class="panel-header">
           <div class="panel-title">单卡监控阈值设置（修改自动保存）</div>
         </div>
-        <div class="table-wrap">
+        <div class="table-wrap" style="max-height:480px;overflow-y:auto;">
           <table class="data-table">
             <thead>
               <tr><th>状态</th><th>球星</th><th>球星卡与评级</th><th>历史中位数</th><th>心理目标价(¥)</th><th>触发折扣阈值</th></tr>
@@ -1005,6 +1114,9 @@ git pull origin main
       }
       const p = getPlayerById(playerId);
       const id = `custom-${Date.now()}`;
+      const isRookie = /rc|rookie|新秀/i.test(setName);
+      const isRaw = grade.includes("Raw");
+      const category = isRookie ? "rc" : /auto|rpa|签|patch/i.test(`${setName} ${parallel}`) ? "auto" : /silver|ref|银|折/i.test(parallel) ? "parallel" : "base";
       state.cards.unshift({
         id,
         playerId,
@@ -1013,8 +1125,10 @@ git pull origin main
         setName,
         parallel,
         serial,
+        category,
         grade,
-        isRookie: /rc|rookie|新秀/i.test(setName),
+        isRaw,
+        isRookie,
         watchEnabled: true,
         alertRatio: 1.0,
         targetPriceCny,
@@ -1241,6 +1355,11 @@ git pull origin main
           desc: "马刺元年银折新秀，官网可查编码，顺丰保价包邮，今天拍9900直接发。",
           price: "9900"
         },
+        rawsteal: {
+          title: "出 97-98 Topps Chrome 115 邓肯 石佛 新秀卡 RC 裸卡 无绿化",
+          desc: "个人自藏多年，无折痕四角锐利，420元包邮直接出。",
+          price: "420"
+        },
         bait: {
           title: "乔丹 86 Fleer 57 新秀 RC 非此价 自带价来聊",
           desc: "标价1元仅供展示，诚心要私聊报价，鸽子记者勿扰。",
@@ -1302,6 +1421,13 @@ git pull origin main
     }
 
     if (ui.tab === "watchlist") {
+      const watchSearch = document.getElementById("inpWatchSearch");
+      if (watchSearch) {
+        watchSearch.oninput = (e) => {
+          ui.searchQuery = e.target.value;
+          render();
+        };
+      }
       main.querySelectorAll("[data-toggle-watch]").forEach((chk) => {
         chk.onchange = () => {
           const c = state.cards.find((x) => x.id === chk.dataset.toggleWatch);
