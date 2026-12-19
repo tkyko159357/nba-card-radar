@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CourtSide Radar · NBA 球星卡比价与捡漏雷达</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="./styles/main.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 侧边导航 -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-icon">🏀</div>
+        <div>
+          <div class="brand-title">CourtSide Radar</div>
+          <div class="brand-sub">NBA 球星卡比价 · 捡漏终端</div>
+        </div>
+      </div>
+
+      <nav class="nav-menu" id="navMenu">
+        <button class="nav-btn active" data-tab="radar">
+          <span class="nav-left"><span>🎯</span> <span>闲鱼捡漏雷达</span></span>
+          <span class="nav-badge" id="navDealCount">0</span>
+        </button>
+        <button class="nav-btn" data-tab="comps">
+          <span class="nav-left"><span>📊</span> <span>全系列历史成交价</span></span>
+        </button>
+        <button class="nav-btn" data-tab="parser">
+          <span class="nav-left"><span>⚡</span> <span>闲鱼文案瞬时比价</span></span>
+        </button>
+        <button class="nav-btn" data-tab="watchlist">
+          <span class="nav-left"><span>🔔</span> <span>预警规则与黑话库</span></span>
+        </button>
+        <button class="nav-btn" data-tab="settings">
+          <span class="nav-left"><span>☁️</span> <span>推送通知与双端同步</span></span>
+        </button>
+      </nav>
+
+      <div class="sidebar-section">
+        <div class="sidebar-label">重点盯盘球星（7位）</div>
+        <div class="roster-mini" id="sidebarRoster"></div>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="fx-pill">
+          <span>USD/CNY 汇率</span>
+          <strong id="sidebarFx">7.25</strong>
+        </div>
+        <button class="btn btn-sm" id="btnToggleTheme">🌓 切换深浅色主题</button>
+      </div>
+    </aside>
+
+    <!-- 主内容区 -->
+    <main class="main-area" id="mainArea"></main>
+  </div>
+
+  <!-- 通用模态框（卡片历史详情 / 录入成交价 / 新增球星卡 / 录入闲鱼线索） -->
+  <div class="modal-backdrop" id="modalBackdrop">
+    <div class="modal" id="modalContent"></div>
+  </div>
+
+  <!-- 实时提醒 Toast 容器 -->
+  <div class="toast-container" id="toastContainer"></div>
+
+  <!-- 按顺序加载核心模块（兼容 file:// 双击直接打开 与 GitHub Pages 托管） -->
+  <script src="./data/seed-data.js"></script>
+  <script src="./js/storage.js"></script>
+  <script src="./js/engine.js"></script>
+  <script src="./js/charts.js"></script>
+  <script src="./js/notifier.js"></script>
+  <script src="./js/app.js"></script>
+</body>
+</html>

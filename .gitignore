@@ -1,0 +1,9 @@
+# 敏感密钥与本地临时文件（避免误传到公开仓库）
+.env
+.env.local
+secrets.json
+*.pyc
+__pycache__/
+.DS_Store
+Thumbs.db
+*.log

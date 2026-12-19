@@ -1,0 +1,10 @@
+{
+  "name": "CourtSide Radar · NBA 球星卡比价与捡漏雷达",
+  "short_name": "球星卡雷达",
+  "description": "个人自用 NBA 球星卡跨平台历史成交价查询与闲鱼捡漏实时提醒工具",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0b101b",
+  "theme_color": "#f97316",
+  "icons": []
+}
