@@ -273,6 +273,16 @@
       } else if (ev.noise.isBlocked) {
         blockedHits += 1;
       }
+
+      // 自动回填实卡图：若真实商品带卖家实拍图且精准匹配卡库（非噪音），同步补充到同系列所有评级卡图鉴中
+      if (!ev.noise.isBlocked && item.imageUrl && ev.card) {
+        const targetModelId = ev.card.modelId || ev.card.id;
+        state.cards.forEach((c) => {
+          if ((c.modelId === targetModelId || c.id === ev.card.id) && !c.customImageUrl) {
+            c.customImageUrl = item.imageUrl;
+          }
+        });
+      }
     });
 
     if (added > 0 || updated > 0) {
@@ -654,7 +664,10 @@
     `;
 
     if (activeInfo) {
-      const lowestLinks = Scanner.buildLowestPriceLinks(activeInfo);
+      const built = Scanner.buildLowestPriceLinks(activeInfo);
+      const lowestLinks = built.links;
+      const cleanEnQuery = built.cleanEn;
+      const cleanZhQuery = built.cleanZh;
       const medianCny = activeStats
         ? activeStats.trimmedMedian
         : activeEval && activeEval.median
@@ -730,16 +743,27 @@
 
           <div class="form-grid">
             <div class="field">
-              <label>识别关键词微调（如反光漏字可改后自动更新下方链接）</label>
+              <label>英文检索词（已自动净化防空结果，可随时微调）</label>
               <div style="display:flex;gap:6px;">
-                <input class="input" style="flex:1;" id="inpScanEditEn" value="${esc(activeInfo.searchEn || "")}" placeholder="如：2023 Hoops Jett Howard Auto" />
-                <button class="btn btn-sm btn-primary" id="btnApplyScanEdit">更新链接</button>
+                <input class="input" style="flex:1;" id="inpScanEditEn" value="${esc(cleanEnQuery)}" placeholder="如：Jett Howard Auto" />
+                <button class="btn btn-sm btn-primary" id="btnApplyScanEdit">刷新最低价</button>
               </div>
             </div>
             <div class="field">
               <label>卖家现场报价（¥ 人民币，判断值不值得买）</label>
               <input class="input" type="number" id="inpScanAskPrice" placeholder="例如：380" value="${esc(sc.askingPrice)}" />
             </div>
+          </div>
+
+          <!-- 1键切换手写签字/折射/评级标签（解决 OCR 无法识别手写蓝笔签名问题） -->
+          <div class="pill-row" style="margin:6px 0 10px;">
+            <span style="font-size:11.5px;color:var(--text-muted);">快速修正特征：</span>
+            <button class="pill ${activeInfo.isAuto || activeInfo.parallel === "Auto" ? "active" : ""}" data-scan-attr="auto">✍️ 签字 Auto</button>
+            <button class="pill ${activeInfo.parallel === "Silver Prizm" ? "active" : ""}" data-scan-attr="silver">✨ 银折 Silver</button>
+            <button class="pill ${activeInfo.isRookie ? "active" : ""}" data-scan-attr="rc">🌟 新秀 RC</button>
+            <button class="pill ${activeInfo.grade === "Raw 裸卡" ? "active" : ""}" data-scan-grade="Raw 裸卡">🃏 裸卡</button>
+            <button class="pill ${activeInfo.grade === "PSA 9" ? "active" : ""}" data-scan-grade="PSA 9">PSA 9</button>
+            <button class="pill ${activeInfo.grade === "PSA 10" ? "active" : ""}" data-scan-grade="PSA 10">⭐ PSA 10</button>
           </div>
           ${askVerdictHtml}
 
@@ -762,7 +786,14 @@
               : ""
           }
 
-          <div style="font-size:13.5px;font-weight:700;margin:14px 0 6px;">🛒 各大平台最低价直达链接与历史成交核验</div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin:14px 0 6px;">
+            <div style="font-size:13.5px;font-weight:700;">🛒 各大平台最低价直达链接与历史成交核验</div>
+            <div class="topbar-actions">
+              <button class="btn btn-sm" id="btnCopyScanZh" data-copy-txt="${esc(cleanZhQuery)}">📋 复制闲鱼/卡淘词</button>
+              <button class="btn btn-sm" id="btnCopyScanEn" data-copy-txt="${esc(cleanEnQuery)}">📋 复制 eBay 英文词</button>
+              ${matchedCard && sc.imageDataUrl ? `<button class="btn btn-sm btn-green" id="btnSaveScanToCardArt">📸 设为该卡实拍图鉴</button>` : ""}
+            </div>
+          </div>
           <div class="lowest-link-grid">
             ${lowestLinks
               .map(
@@ -948,7 +979,10 @@
             </div>
             <div style="font-size:16px;font-weight:800;color:var(--accent);">${Engine.formatCny(st.trimmedMedian)}</div>
             <div class="text-muted" style="font-size:11px;">区间 ${Engine.formatCny(st.minPrice)} ~ ${Engine.formatCny(st.maxPrice)}</div>
-            <button class="btn btn-sm" style="width:100%;" data-open-card="${c.id}">📈 走势与实拍图</button>
+            <div style="display:flex;gap:5px;width:100%;">
+              <button class="btn btn-sm" style="flex:1;" data-open-card="${c.id}">📈 走势</button>
+              <a class="btn btn-sm" style="flex:1;" href="${esc(CardArt.buildRealCardPhotoSearchUrl(c, p))}" target="_blank" rel="noopener" onclick="event.stopPropagation();">🔍 实卡图 ↗</a>
+            </div>
           </div>
         `;
       })
@@ -1475,23 +1509,27 @@ git pull origin main
       <div class="comps-hero-layout" style="margin-bottom:16px;">
         <div style="display:flex;flex-direction:column;align-items:center;gap:8px;">
           ${CardArt.renderCardThumbHtml(card, p, "", "lg")}
-          <a class="btn btn-sm" style="width:100%;" href="https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(card.searchKeywords[1] || card.setName)}" target="_blank" rel="noopener">🔍 看实卡高清图 ↗</a>
+          <a class="btn btn-sm btn-primary" style="width:100%;" href="${esc(CardArt.buildRealCardPhotoSearchUrl(card, p))}" target="_blank" rel="noopener">🔍 看真卡实拍大图 ↗</a>
         </div>
         <div id="modalChartBox"></div>
       </div>
       <div class="field" style="margin-bottom:14px;">
-        <label>自定义此卡实拍图 URL（可选，粘贴任意图片网址替换默认系列图鉴）</label>
-        <div style="display:flex;gap:8px;">
-          <input class="input" style="flex:1;" id="inpCustomCardImg" placeholder="https://..." value="${esc(card.customImageUrl || "")}" />
-          <button class="btn btn-sm btn-primary" id="btnSaveCustomCardImg">保存实拍图</button>
+        <label>替换此系列的真实球星卡图片（支持手机/电脑直接传图，或粘贴图片网址，自动同步该系列所有评级版本）</label>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <label class="btn btn-sm btn-green" style="cursor:pointer;">
+            📷 上传真卡照片
+            <input type="file" id="inpUploadCardArt" accept="image/*" style="display:none;" />
+          </label>
+          <input class="input" style="flex:1;min-width:180px;" id="inpCustomCardImg" placeholder="或粘贴图片网址 https://..." value="${esc(card.customImageUrl && card.customImageUrl.startsWith("http") ? card.customImageUrl : "")}" />
+          <button class="btn btn-sm btn-primary" id="btnSaveCustomCardImg">保存网址</button>
         </div>
       </div>
       <div style="font-size:13px;font-weight:700;margin-bottom:8px;">不同评级价值对比</div>
       <div id="modalGradeBars" style="margin-bottom:16px;"></div>
       <div class="topbar-actions">
         <button class="btn btn-primary btn-sm" id="btnModalAddSale">＋ 为此卡录入新成交价</button>
-        <a class="btn btn-sm" href="https://www.goofish.com/search?q=${encodeURIComponent(p.shortZh + " " + card.brand.split(" ")[0])}" target="_blank" rel="noopener">去闲鱼搜真货 ↗</a>
-        <a class="btn btn-sm" href="https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(card.searchKeywords[1] || card.setName)}&_sop=10&LH_BIN=1" target="_blank" rel="noopener">去 eBay 看实时在售 ↗</a>
+        <a class="btn btn-sm" href="https://www.goofish.com/search?q=${encodeURIComponent(p.shortZh.replace(/·/g, "") + " 球星卡")}" target="_blank" rel="noopener">去闲鱼搜真货 ↗</a>
+        <a class="btn btn-sm" href="https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(card.searchKeywords[1] || card.setName)}&_sop=15&LH_BIN=1" target="_blank" rel="noopener">去 eBay 看最低一口价 ↗</a>
         <a class="btn btn-sm" href="https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(card.searchKeywords[1] || card.setName)}&LH_Sold=1&LH_Complete=1" target="_blank" rel="noopener">去 eBay 查已成交 ↗</a>
       </div>
     `);
@@ -1500,12 +1538,32 @@ git pull origin main
     Charts.renderGradeComparison(document.getElementById("modalGradeBars"), card);
     document.getElementById("btnCloseModal").onclick = closeModal;
     document.getElementById("btnModalAddSale").onclick = () => openAddSaleModal(card.id);
-    document.getElementById("btnSaveCustomCardImg").onclick = () => {
-      card.customImageUrl = document.getElementById("inpCustomCardImg").value.trim();
+
+    const applyImageToSeries = (imgSrc) => {
+      const targetModelId = card.modelId || card.id;
+      state.cards.forEach((c) => {
+        if (c.modelId === targetModelId || c.id === card.id) {
+          c.customImageUrl = imgSrc;
+        }
+      });
       persist();
-      showToast("已更新此卡展示图片！", "success");
+      showToast("✅ 已保存真卡实拍图，并同步应用到该系列的裸卡/评级卡图鉴！", "success");
       openCardDetailModal(card.id);
       render();
+    };
+
+    document.getElementById("btnSaveCustomCardImg").onclick = () => {
+      applyImageToSeries(document.getElementById("inpCustomCardImg").value.trim());
+    };
+    document.getElementById("inpUploadCardArt").onchange = async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      try {
+        const compressed = await Scanner.compressImageFile(file, 460);
+        applyImageToSeries(compressed);
+      } catch (err) {
+        showToast("图片保存失败：" + err.message, "danger");
+      }
     };
   }
 
@@ -2013,6 +2071,85 @@ git pull origin main
           const strict = Engine.matchRealListingStrictly(edited, "", state.cards, state.players);
           ui.scan.matchedCardId = strict.cardId || "";
           showToast("✅ 已按新关键词刷新全平台最低价与历史成交对比！", "success");
+          render();
+        };
+      }
+
+      main.querySelectorAll("[data-scan-attr]").forEach((btn) => {
+        btn.onclick = () => {
+          const attr = btn.dataset.scanAttr;
+          const baseInfo = ui.scan.aiInfo
+            ? { ...ui.scan.aiInfo }
+            : matchedCard
+            ? {
+                playerEn: getPlayerById(matchedCard.playerId).nameEn,
+                playerZh: getPlayerById(matchedCard.playerId).shortZh,
+                brand: matchedCard.brand,
+                year: matchedCard.year,
+                setName: matchedCard.setName,
+                parallel: matchedCard.parallel,
+                grade: matchedCard.grade,
+                isRookie: matchedCard.isRookie,
+                isAuto: matchedCard.parallel === "Auto"
+              }
+            : null;
+          if (!baseInfo) return;
+          if (attr === "auto") {
+            baseInfo.isAuto = !baseInfo.isAuto;
+            baseInfo.parallel = baseInfo.isAuto ? "Auto" : "Base";
+          } else if (attr === "silver") {
+            baseInfo.parallel = baseInfo.parallel === "Silver Prizm" ? "Base" : "Silver Prizm";
+          } else if (attr === "rc") {
+            baseInfo.isRookie = !baseInfo.isRookie;
+          }
+          baseInfo.searchEn = "";
+          ui.scan.aiInfo = baseInfo;
+          ui.scan.matchedCardId = "";
+          render();
+        };
+      });
+
+      main.querySelectorAll("[data-scan-grade]").forEach((btn) => {
+        btn.onclick = () => {
+          const g = btn.dataset.scanGrade;
+          if (ui.scan.aiInfo) {
+            ui.scan.aiInfo.grade = g;
+            ui.scan.aiInfo.searchEn = "";
+          }
+          ui.scan.manualGrade = g;
+          if (matchedCard && matchedCard.modelId) {
+            const sib = state.cards.find((x) => x.modelId === matchedCard.modelId && x.grade === g);
+            ui.scan.matchedCardId = sib ? sib.id : "";
+          }
+          render();
+        };
+      });
+
+      ["btnCopyScanZh", "btnCopyScanEn"].forEach((id) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.onclick = async () => {
+          const txt = el.dataset.copyTxt || "";
+          try {
+            await navigator.clipboard.writeText(txt);
+            showToast(`✅ 已复制「${esc(txt)}」，可直接切到闲鱼/卡淘/130point 粘贴搜索！`, "success");
+          } catch (_) {
+            prompt("请复制以下搜索词：", txt);
+          }
+        };
+      });
+
+      const saveArtBtn = document.getElementById("btnSaveScanToCardArt");
+      if (saveArtBtn && matchedCard && ui.scan.imageDataUrl) {
+        saveArtBtn.onclick = () => {
+          const targetModelId = matchedCard.modelId || matchedCard.id;
+          state.cards.forEach((c) => {
+            if (c.modelId === targetModelId || c.id === matchedCard.id) {
+              c.customImageUrl = ui.scan.imageDataUrl;
+            }
+          });
+          persist();
+          showToast("✅ 已把这张实拍图设为该系列的真实卡面图鉴！", "success");
           render();
         };
       }

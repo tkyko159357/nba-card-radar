@@ -251,7 +251,10 @@
 
   function fuzzyWordMatch(tokens, targetWord) {
     const t = targetWord.toLowerCase();
-    if (t.length < 4) return false;
+    if (!t) return false;
+    if (t.length <= 3) {
+      return tokens.includes(t);
+    }
     const maxDist = t.length >= 8 ? 2 : 1;
     for (const tok of tokens) {
       if (tok === t) return true;
@@ -260,6 +263,29 @@
       }
     }
     return false;
+  }
+
+  function simplifyBrandForSearch(brand) {
+    const b = String(brand || "").trim();
+    if (!b || /[\u4e00-\u9fa5]/.test(b)) return "";
+    return b
+      .replace(/\b(Panini|NBA|Upper Deck|Donruss|SkyBox|Basketball|Collection)\b/gi, "")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function sanitizeEnglishQuery(str) {
+    return String(str || "")
+      .replace(/[\u4e00-\u9fa5·（）()【】]/g, " ")
+      .replace(/\b(Base|Raw|NBA|Panini|Donruss|Upper Deck|SkyBox|Rookie Card)\b/gi, " ")
+      .replace(/[|@&*+=~`^<>[\]{}]/g, " ")
+      .replace(/#\s*/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function sanitizeChineseName(nameZh) {
+    return String(nameZh || "").replace(/[·\s]+/g, "").trim();
   }
 
   /**
@@ -379,39 +405,45 @@
     else if (/gold/i.test(raw)) parallel = "Gold";
     else if (isPatch) parallel = "Patch";
 
-    const setName = [brand || "NBA", cardNum, isRookie ? "Rookie" : ""].filter(Boolean).join(" ").trim();
-    const searchEn = [
-      year,
-      playerEn,
-      brand,
-      cardNum,
-      parallel !== "Base" ? parallel : "",
-      serial,
-      isRookie ? "RC" : "",
-      grade !== "Raw 裸卡" ? grade : ""
-    ]
-      .filter(Boolean)
-      .join(" ")
-      .replace(/\s+/g, " ")
-      .trim();
+    const cleanBrandEn = simplifyBrandForSearch(brand);
+    const setName = [brand || "NBA 球星卡", cardNum, isRookie ? "Rookie" : ""].filter(Boolean).join(" ").trim();
 
-    const searchZh = [
-      playerZh || playerEn,
-      brand ? brand.split(" ")[0] : "球星卡",
-      isAuto ? "签字" : parallel === "Silver Prizm" ? "银折" : isRookie ? "RC" : "",
-      grade !== "Raw 裸卡" ? grade.replace(/\s+/g, "") : ""
-    ]
-      .filter(Boolean)
-      .join(" ")
-      .replace(/\s+/g, " ")
-      .trim();
+    // 精炼纯英文搜索词（绝不混入中文或 OCR 乱码，控制在 3-5 个核心词确保 eBay/COMC/SportsCardsPro 必有结果）
+    const enTokens = [];
+    if (playerEn) enTokens.push(playerEn);
+    if (cleanBrandEn) enTokens.push(cleanBrandEn);
+    if (isAuto) enTokens.push("Auto");
+    else if (parallel === "Silver Prizm") enTokens.push("Silver");
+    else if (parallel === "Refractor") enTokens.push("Refractor");
+    else if (parallel === "Cracked Ice") enTokens.push("Cracked Ice");
+    else if (parallel === "Gold") enTokens.push("Gold");
+    else if (isRookie) enTokens.push("Rookie");
+    if (grade !== "Raw 裸卡") enTokens.push(grade);
+
+    // 若未识别到任何已知球星，仅提取干净英文单词（绝不塞原始 OCR 乱码）
+    let fallbackEn = "";
+    if (!enTokens.length) {
+      const cleanWords = raw
+        .replace(/[^A-Za-z0-9\s]/g, " ")
+        .split(/\s+/)
+        .filter((w) => w.length >= 3 && !/^\d+$/.test(w))
+        .slice(0, 3);
+      fallbackEn = cleanWords.join(" ");
+    }
+
+    const searchEn = sanitizeEnglishQuery(enTokens.join(" ") || fallbackEn);
+
+    // 精炼 2 词中文搜索词（去掉间隔号“·”，提升闲鱼命中率）
+    const cleanZhPlayer = sanitizeChineseName(playerZh || playerEn);
+    const zhTag = isAuto ? "签字" : parallel === "Silver Prizm" ? "银折" : parallel === "Refractor" ? "折射" : isRookie ? "RC" : "球星卡";
+    const searchZh = cleanZhPlayer ? `${cleanZhPlayer} ${zhTag}`.trim() : "NBA 球星卡";
 
     return {
       focusPlayerId,
       playerEn: playerEn || "",
       playerZh: playerZh || playerEn || "待确认球星",
       year,
-      brand: brand || "NBA 球星卡",
+      brand: brand || "",
       setName,
       parallel,
       serial,
@@ -419,10 +451,10 @@
       certNumber,
       isRookie,
       isAuto,
-      searchEn: searchEn || raw.slice(0, 48),
-      searchZh: searchZh || "NBA 球星卡",
+      searchEn,
+      searchZh,
       ocrRawText: raw.slice(0, 260),
-      notes: playerEn ? "已通过本机浏览器 OCR 自动识别（免 API Key）" : "照片反光或字迹较浅，可在下方微调识别关键词后一键刷新各平台最低价"
+      notes: playerEn ? "已通过本机浏览器 OCR 自动识别（免 API Key）" : "照片反光导致未能自动读出球员名，请在右侧输入球员英文名（如 Jett Howard）或下方快选"
     };
   }
 
@@ -488,48 +520,85 @@
   }
 
   function buildLowestPriceLinks(info) {
-    const en = (info.searchEn || `${info.year || ""} ${info.playerEn || ""} ${info.brand || ""} ${info.parallel !== "Base" ? info.parallel : ""} ${info.grade && !info.grade.includes("Raw") ? info.grade : ""}`).replace(/\s+/g, " ").trim();
-    const zh = (info.searchZh || `${info.playerZh || info.playerEn || ""} 球星卡`).replace(/\s+/g, " ").trim();
+    const cleanBrand = simplifyBrandForSearch(info.brand);
+    const defaultEn = sanitizeEnglishQuery(
+      [
+        info.playerEn || "",
+        cleanBrand,
+        info.isAuto || info.parallel === "Auto" ? "Auto" : info.parallel === "Silver Prizm" ? "Silver" : info.parallel === "Refractor" ? "Refractor" : "",
+        info.grade && !info.grade.includes("Raw") ? info.grade : ""
+      ]
+        .filter(Boolean)
+        .join(" ")
+    );
+    const en = sanitizeEnglishQuery(info.searchEn) || defaultEn || "NBA basketball card";
+    const broadEn = sanitizeEnglishQuery(`${info.playerEn || en.split(" ").slice(0, 2).join(" ")} ${info.isAuto ? "Auto" : "basketball card"}`);
+
+    const cleanZhPlayer = sanitizeChineseName(info.playerZh || info.playerEn);
+    const zh = cleanZhPlayer ? `${cleanZhPlayer} ${info.isAuto ? "签字" : "球星卡"}` : "NBA 球星卡";
+    const broadZh = cleanZhPlayer ? `${cleanZhPlayer} 球星卡` : "NBA 球星卡";
+
     const links = [
       {
-        platform: "eBay 实时最低一口价",
+        platform: "eBay 实时最低一口价（精准）",
         badge: "eBay 最低价",
         badgeClass: "tag-ebay",
-        desc: `搜「${en}」按价格+运费从低到高排序`,
+        desc: `搜「${en}」按价格+运费从低到高`,
         url: `https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(en)}&LH_BIN=1&_sop=15`
       },
       {
-        platform: "闲鱼实时在售",
-        badge: "闲鱼",
-        badgeClass: "tag-xianyu",
-        desc: `按「${zh}」搜国内闲鱼在售低价（需登录）`,
-        url: `https://www.goofish.com/search?q=${encodeURIComponent(zh)}`
+        platform: "eBay 同球员低价保底（必有货）",
+        badge: "eBay 宽泛",
+        badgeClass: "tag-ebay",
+        desc: `搜「${broadEn}」防关键词过严无结果`,
+        url: `https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(broadEn)}&LH_BIN=1&_sop=15`
       },
       {
         platform: "eBay 真实历史已成交 (Sold)",
         badge: "历史成交",
         badgeClass: "tag-good",
-        desc: "直接对比同款卡近期真实已成交记录",
+        desc: `核对「${en}」近期真实成交价`,
         url: `https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(en)}&LH_Sold=1&LH_Complete=1&_sop=13`
       },
       {
-        platform: "130point 议价真实成交价",
-        badge: "130point",
+        platform: "SportsCardsPro 实卡图与历史价",
+        badge: "实卡成交库",
         badgeClass: "tag-unmatched",
-        desc: "查看 eBay Best Offer 隐藏真实议价金额",
-        url: `https://130point.com/sales/`
+        desc: `直达「${en}」真实卡图与裸卡/PSA均价`,
+        url: `https://www.sportscardspro.com/search-products?q=${encodeURIComponent(en)}&type=prices`
       },
       {
-        platform: "卡淘 CardHobby",
-        badge: "卡淘",
+        platform: "COMC 现货最低价",
+        badge: "COMC 现货",
+        badgeClass: "tag-raw",
+        desc: `全球最大球星卡现货库搜「${en}」`,
+        url: `https://www.comc.com/Cards/Basketball,so,=${encodeURIComponent(en)}`
+      },
+      {
+        platform: "闲鱼实时在售（需已登录）",
+        badge: "闲鱼",
+        badgeClass: "tag-xianyu",
+        desc: `按「${zh}」搜索（手机端建议复制词去闲鱼App）`,
+        url: `https://www.goofish.com/search?q=${encodeURIComponent(zh)}`
+      },
+      {
+        platform: "Bing 实卡高清图库（免翻墙）",
+        badge: "实卡大图",
+        badgeClass: "tag-cat",
+        desc: `直接看「${en}」真实物理卡面照片`,
+        url: `https://www.bing.com/images/search?q=${encodeURIComponent(en + " basketball card")}`
+      },
+      {
+        platform: "130point / 卡淘 议价真实成交",
+        badge: "130point",
         badgeClass: "tag-cardhobby",
-        desc: "查询国内卡淘拍卖与一口价历史成交",
-        url: `https://www.cardhobby.com.cn/`
+        desc: `点上方「复制搜索词」粘贴即查真实议价成交`,
+        url: `https://130point.com/sales/`
       }
     ];
 
     if (info.certNumber && /^\d{5,12}$/.test(String(info.certNumber).trim())) {
-      links.push({
+      links.unshift({
         platform: `PSA 官网编码验真 (#${info.certNumber})`,
         badge: "官方验真",
         badgeClass: "tag-psa10",
@@ -538,7 +607,7 @@
       });
     }
 
-    return links;
+    return { links, cleanEn: en, cleanZh: broadZh };
   }
 
   global.CardRadarScanner = {

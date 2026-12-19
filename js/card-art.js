@@ -247,10 +247,22 @@
     return `<img class="player-mini-avatar" src="${url}" alt="${escXml(player.shortZh)}" loading="lazy" onerror="this.style.display='none'" />`;
   }
 
+  function buildRealCardPhotoSearchUrl(card, player) {
+    const p = player || { nameEn: "" };
+    const cleanBrand = String((card && card.brand) || "")
+      .replace(/\b(Panini|NBA|Upper Deck|Donruss|SkyBox)\b/gi, "")
+      .trim();
+    const numM = String((card && card.setName) || "").match(/#\d+/);
+    const par = card && card.parallel && card.parallel !== "Base" ? card.parallel : "";
+    const parts = [card && card.year, p.nameEn, cleanBrand || (card && card.brand), numM ? numM[0] : "", par, "basketball card"].filter(Boolean);
+    return `https://www.bing.com/images/search?q=${encodeURIComponent(parts.join(" ").replace(/\s+/g, " ").trim())}`;
+  }
+
   global.CardRadarArt = {
     getPlayerPortraitUrl,
     generateCardSvgDataUri: generateCardFrameDataUri,
     renderCardThumbHtml,
-    renderPlayerAvatar
+    renderPlayerAvatar,
+    buildRealCardPhotoSearchUrl
   };
 })(window);

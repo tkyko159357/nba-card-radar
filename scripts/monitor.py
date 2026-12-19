@@ -202,6 +202,7 @@ def main():
                     "v": val,
                     "c": curr,
                     "u": url,
+                    "m": (lst.get("image") or {}).get("imageUrl", ""),
                     "s": (lst.get("seller") or {}).get("username", "eBay Seller"),
                     "listedAt": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
                 })
